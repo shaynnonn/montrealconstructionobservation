@@ -1,5 +1,5 @@
 // Create the map
-const map = L.map("map", { preferCanvas: true }).setView(
+const map = L.map("map", { zoomSnap: 0.5 }).setView(
     [45.5019, -73.5674],
     10
 );
@@ -319,6 +319,7 @@ Promise.all([
         // Linked cities (separate municipalities) have no open construction data,
         // so they're drawn dark grey and can't be clicked
         boroughFillLayer = L.geoJSON(boroughData, {
+            className: "borough-shape",
             style: feature => isLinkedCity(feature)
                 ? {
                     color: "#ffffff",
@@ -376,6 +377,13 @@ Promise.all([
             interactive: false   
         });
 
+                // SHOW MODE: thin white borough outlines for the night view
+        showOutlineLayer = L.geoJSON(boroughData, {
+            className: "show-outline",
+            style: { color: "#f5f3ec", weight: 0.8, opacity: 0.55, fill: false },
+            interactive: false
+        });
+
 function getBoroughColor(density) {
     if (density >= 14) return "#800026";
     if (density >= 11) return "#BD0026";
@@ -396,6 +404,7 @@ function getBoroughColor(density) {
 
         // Draw the hexagons with color based on # of worksites
 hexGeoLayer = L.geoJSON(montrealHexagons, {
+    className: "hex-shape",
     style: function(feature) {
         return {
             color: "#fff",
@@ -436,6 +445,7 @@ hexGeoLayer = L.geoJSON(montrealHexagons, {
 
                 updateLayers();
         applyMonth();     // HISTORY: count and colour everything for the current month
+        warmMonthCache(); // count every month in the background so playing is smooth
     })
     .catch(showDataError);
 
@@ -614,15 +624,12 @@ loadJSON("data/worksites_history.geojson")
     .then(data => {
         worksiteData = data;
         worksiteGeoLayer = L.geoJSON(data, {
-            filter: feature => isActive(feature.properties, currentMonth),
-
-            // Draw each worksite as a circle instead of a pin
-            pointToLayer: (feature, latlng) => {
-                return L.circleMarker(latlng, {
-                    radius: getPointRadius(map.getZoom()),
-                    ...dotStyle(feature.properties)   // HISTORY: active / ended / planned + EXTENSIONS ring
-                });
-            },
+            // Draw each worksite as a circle (all of them, once)
+            pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+                className: "worksite-dot",
+                radius: getPointRadius(map.getZoom()),
+                ...dotStyle(feature.properties)   // HISTORY: active / ended / planned + EXTENSIONS ring
+            }),
 
             // Attach a popup to each circle, with the "rate the impact" panel underneath
             onEachFeature: (feature, layer) => {
@@ -637,6 +644,10 @@ loadJSON("data/worksites_history.geojson")
                 });
             }
         }).addTo(projectLayer);
+
+        allDots = worksiteGeoLayer.getLayers();   // remember every dot
+        updateDots();                             // then keep only this month's
+        buildShowDots(data);                      // SHOW MODE: light dots for the night view
     })
     .catch(showDataError);
 
@@ -648,6 +659,17 @@ function updateLayers() {
 
     [boroughFillLayer, boroughOutlineLayer, hexagonLayer, projectLayer, greyLayer]
         .forEach(layer => map.removeLayer(layer));
+
+    // SHOW MODE: the night view replaces the 3 levels while playing
+    if (showMode) {
+        map.addLayer(showOutlineLayer);
+        if (focusOutline) map.removeLayer(focusOutline);
+        legend.div.innerHTML = `
+            <strong>Show mode</strong>
+            <div><i class="dot dot-active"></i>One active worksite</div>
+            <div style="font-size:12px;opacity:.8">Click the map or press ❚❚ to explore</div>`;
+        return;
+    }
 
     if (zoom < HEX_ZOOM && focusedBorough === null) {
         // Far, not focused: boroughs
@@ -681,55 +703,10 @@ function updateLayers() {
     }
 }
 
-//  function updateLayers() {
-//     if (!boroughFillLayer) return;   // data not loaded yet
-
-//     const zoom = map.getZoom();
-
-//     // Start from a clean map
-//     [boroughFillLayer, boroughOutlineLayer, hexagonLayer, projectLayer]
-//         .forEach(layer => map.removeLayer(layer));
-
-//     if (zoom < 12) {
-//         // Far: boroughs by worksites per km²
-//         map.addLayer(boroughFillLayer);
-//         updateLegend("borough");
-
-//     } else if (zoom < 15) {
-//         // Middle: hexagons + borough lines
-//         hexagonLayer.setStyle({ fillOpacity: 0.7, color: "#fff", weight: 0.5 });
-//         map.addLayer(hexagonLayer);
-//         map.addLayer(boroughOutlineLayer);
-//         updateLegend("hexagon");        
-
-//     } else {
-//         // Close: faded hexagons + borough lines + worksites
-//         hexagonLayer.setStyle({ fillOpacity: 0.50, color: "#555", weight: 2 });
-//         map.addLayer(hexagonLayer);
-//         map.addLayer(boroughOutlineLayer);
-//         map.addLayer(projectLayer);
-//         updateLegend("points");       
-//     }
-// }
-
 map.on("zoomend", updateLayers);
 
 // Hide the focus outline during zoom animations (the canvas stretches lines while animating)
 map.on("zoomstart", () => { if (focusOutline) map.removeLayer(focusOutline); });
-
-// ==================================================
-// 9. FOCUS MODE: CLICK A BOROUGH TO ZOOM IN ON IT
-// ==================================================
-const focusPanel = L.control({ position: "topleft" });
-
-focusPanel.onAdd = function() {
-    this.div = L.DomUtil.create("div", "focus-panel");
-    L.DomEvent.disableClickPropagation(this.div);  // clicks on the panel don't reach the map
-    this.div.style.display = "none";               // hidden until a borough is clicked
-    return this.div;
-};
-
-focusPanel.addTo(map);
 
 // Find which borough contains a clicked point (or null if none)
 function boroughAt(latlng) {
@@ -765,6 +742,8 @@ function focusOn(feature) {
     map.flyToBounds(L.geoJSON(feature).getBounds(), { padding: [20, 20], duration: 0.8 });
     updateFocusPanel();
     updateLayers();
+    showTab("borough");   // FULL SCREEN: show the Borough tab
+    if (appContainer.classList.contains("sidebar-closed")) toggleButton.click();   // open the sidebar if it's closed
 }
 
 function exitFocus() {
@@ -772,45 +751,119 @@ function exitFocus() {
     greyLayer.setStyle({ fillOpacity: 0 });
     if (focusOutline) map.removeLayer(focusOutline);
     focusOutline = null;
-    focusPanel.div.style.display = "none";
+    updateFocusPanel();   // Borough tab goes back to its empty message
     map.setView([45.55, -73.65], 11), {duration: 0.8};
     updateLayers();
 }
 
-// EXTENSIONS: how many worksites in this borough are extended, for the selected month
-function extendedInBorough(p) {
-    const chains = new Set();
-    p.worksiteList.forEach(w => {
-        const q = w.properties;
-        if (q.chain_type === "extended" && isActive(q, currentMonth)) chains.add(q.chain_id);
-    });
-    if (chains.size === 0) return "";
-    return `<div class="focus-extended"><b>${chains.size}</b> with a renewed permit</div>`;
+// The most common value in a list, with how often it appears
+function topValue(values) {
+    const counts = {};
+    values.forEach(v => { if (v) counts[v] = (counts[v] || 0) + 1; });
+    let best = null;
+    Object.entries(counts).forEach(([name, n]) => { if (!best || n > best.n) best = { name, n }; });
+    return best;
 }
 
+// BOROUGH TAB: facts about the borough in focus, for the selected month
 function updateFocusPanel() {
-    if (!focusedBorough) return;
+    const panel = document.getElementById("tab-borough");
+    if (!panel) return;
+
+    if (!focusedBorough) {
+        panel.innerHTML = `<p class="panel-empty">Click a borough on the map to see its facts here.</p>`;
+        return;
+    }
 
     const p = focusedBorough.properties;
-    focusPanel.div.innerHTML = `
-        <div class="focus-name">${p.NOM}</div>
-        <div class="focus-stats">
-            <span><b>${p.count}</b> worksites</span>
-            <span><b>${p.density.toFixed(1)}</b> per km²</span>
+    const active = p.worksiteList
+        .map(w => w.properties)
+        .filter(q => isActive(q, currentMonth));
+
+    // Rank among the boroughs, and the island average
+    const all = [];
+    boroughFillLayer.eachLayer(l => { if (!isLinkedCity(l.feature)) all.push(l.feature.properties); });
+    all.sort((a, b) => b.count - a.count);
+    const rank = all.indexOf(p) + 1;
+    const islandDensity = all.reduce((s, q) => s + q.count, 0) / all.reduce((s, q) => s + q.areaKm2, 0);
+
+    const facts = [];
+
+    // 1. Compared to the rest of Montréal
+    if (islandDensity > 0) {
+        const ratio = p.density / islandDensity;
+        const here = p.density.toFixed(0);
+        const avg = islandDensity.toFixed(0);
+        if (ratio >= 1.5) facts.push(`About <strong>${here}</strong> worksites per km², compared with ${avg} in an average part of Montréal (<strong>${Math.round(ratio)} times</strong> more)`);
+        else if (ratio <= 0.67) facts.push(`About <strong>${here}</strong> worksites per km², fewer than the ${avg} in an average part of Montréal`);
+        else facts.push(`About <strong>${here}</strong> worksites per km², close to the Montréal average of ${avg}`);
+    }
+
+    // 2. Who does the most work here
+    const org = topValue(active.map(q => q.organization));
+    if (org && active.length) {
+        facts.push(`Most work here is by <strong>${org.name}</strong> (${Math.round(org.n / active.length * 100)}%)`);
+    }
+
+    // 3. Why
+    const reason = topValue(active.map(q => q.reason));
+    if (reason) facts.push(`Most common reason: <strong>${reason.name}</strong>`);
+
+    // 4. Longest current permit
+    const refDate = currentMonth === NOW_MONTH
+        ? new Date()
+        : new Date(Number(currentMonth.slice(0, 4)), Number(currentMonth.slice(5, 7)), 0);   // last day of the month
+    let longest = null;
+    active.forEach(q => {
+        if (!q.start_date) return;
+        const days = Math.floor((refDate - new Date(q.start_date)) / 86400000);
+        if (!longest || days > longest.days) longest = { days, q };
+    });
+    if (longest && longest.days > 0) {
+        facts.push(`Longest current permit: <strong>${longest.days} days</strong>${longest.q.organization ? ` (${longest.q.organization})` : ""}`);
+    }
+
+    // 5. Renewed permits
+    const renewed = new Set(active.filter(q => q.chain_type === "extended").map(q => q.chain_id)).size;
+    if (renewed) facts.push(`<strong>${renewed}</strong> with a renewed permit`);
+
+    // 6. Ending this month
+    const ending = active.filter(q => (q.end_date || "").slice(0, 7) === currentMonth).length;
+    if (ending) facts.push(`<strong>${ending}</strong> permit${ending === 1 ? "" : "s"} end${ending === 1 ? "s" : ""} in ${monthLabel(currentMonth)}`);
+
+    // 7. Busiest month since tracking began
+    let peak = null;
+    months.filter(m => m >= TRACKING_START && m <= NOW_MONTH).forEach(m => {
+        const n = cachedCount(p, m);
+        if (!peak || n > peak.n) peak = { m, n };
+    });
+    if (peak && peak.n > 0) facts.push(`Busiest month since tracking began: <strong>${monthLabel(peak.m)}</strong> (${peak.n})`);
+
+    panel.innerHTML = `
+        <p class="borough-eyebrow">#${rank} of ${all.length} boroughs · ${monthLabel(currentMonth)}</p>
+        <h1 class="borough-name">${p.NOM}</h1>
+
+        <div class="borough-stats">
+            <div><span class="borough-num">${p.count}</span><span class="borough-unit">active worksites</span></div>
+            <div><span class="borough-num">${p.density.toFixed(1)}</span><span class="borough-unit">per km²</span></div>
         </div>
-        ${extendedInBorough(p)}
-        <button id="back-button">← Back to all of Montréal</button>
-        <div class="focus-hint">Click another borough to switch · Esc to exit</div>
+
+        <h2>In this borough</h2>
+        <ul class="borough-facts">${facts.map(f => `<li>${f}</li>`).join("")}</ul>
+
+        <button id="back-button" type="button">← Back to all of Montréal</button>
+        <p class="borough-hint">Click another borough to switch · Esc to exit</p>
     `;
-    focusPanel.div.style.display = "block";
     document.getElementById("back-button").addEventListener("click", exitFocus);
 }
 
-// Press Esc to leave focus mode
+// Press Esc: first leave the borough, then close the full-screen map
 document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && focusedBorough) exitFocus();
+    if (e.key !== "Escape") return;
+    if (showMode) stopPlay();              // 1st: stop the show
+    else if (focusedBorough) exitFocus();  // then: leave the borough
+    else if (isMapOpen()) closeMap();      // then: close full screen
 });
-
 // Click outside Montréal (river, off-island) to leave focus mode
 map.on("click", e => {
     if (focusedBorough && !boroughAt(e.latlng)) exitFocus();
@@ -835,23 +888,12 @@ function buildMonths() {
 const months = buildMonths();
 const nowIndex = Math.max(0, months.indexOf(NOW_MONTH));   // slider position of the current month
 
-const monthControl = L.control({ position: "bottomleft" });
-monthControl.onAdd = function() {
-    const div = L.DomUtil.create("div", "month-control");
-    div.innerHTML = `
-        <label for="month-slider"><strong>When is construction happening?</strong></label>
-        <input type="range" id="month-slider" min="0" max="${months.length - 1}" value="${nowIndex}" step="1">
-        <div class="month-row">
-            <div id="month-text" aria-live="polite">Loading…</div>
-            <button id="now-button" type="button">Now</button>
-        </div>
-        <div id="month-note" class="month-note"></div>
-    `;
-    L.DomEvent.disableClickPropagation(div);    // dragging the slider doesn't drag the map
-    L.DomEvent.disableScrollPropagation(div);
-    return div;
-};
-monthControl.addTo(map);
+// The slider now lives in the bottom timeline (index.html): set its range here
+const monthSlider = document.getElementById("month-slider");
+monthSlider.max = months.length - 1;
+monthSlider.value = nowIndex;
+document.getElementById("timeline-start").textContent = monthLabel(months[0]);
+document.getElementById("timeline-end").textContent = monthLabel(months[months.length - 1]);
 
 // EVENT: the reader moves the slider
 document.getElementById("month-slider").addEventListener("input", e => {
@@ -871,30 +913,27 @@ document.getElementById("now-button").addEventListener("click", () => {
 function applyMonth() {
     if (!allWorksites) return;   // data not loaded yet
 
-    // Recount and recolour the boroughs
+    // Boroughs: counts come from the cache, colours fade with CSS
     boroughFillLayer.eachLayer(layer => {
         const p = layer.feature.properties;
-        p.count = countActive(p.worksiteList, currentMonth);   // EXTENSIONS: renewals counted once
+        p.count = cachedCount(p, currentMonth);
         p.density = p.count / p.areaKm2;
         boroughFillLayer.resetStyle(layer);
     });
 
-    // Recount and recolour the hexagons
+    // Hexagons: only touch the ones whose colour actually changes
     hexGeoLayer.eachLayer(layer => {
         const p = layer.feature.properties;
-         p.project_count = countActive(p.worksiteList, currentMonth);
-        layer.setStyle({ fillColor: hexFill(p) });
-        if (layer.isPopupOpen()) layer.getPopup().update();   // NEW: refresh an open popup
+        p.project_count = cachedCount(p, currentMonth);
+        const fill = hexFill(p);
+        if (layer.options.fillColor !== fill) layer.setStyle({ fillColor: fill });
+        if (layer.isPopupOpen()) layer.getPopup().update();
     });
 
-    // Redraw only this month's worksites as dots
-    if (worksiteGeoLayer) {
-        worksiteGeoLayer.clearLayers();
-        worksiteGeoLayer.addData(worksiteData);
-    }
-
-    updateFocusPanel();   // the borough panel shows counts too
+    updateDots();          // show / hide dots instead of rebuilding them
+    updateFocusPanel();
     updateMonthText();
+    updateTopBoroughs();
 }
 
 function updateMonthText() {
@@ -903,11 +942,13 @@ function updateMonthText() {
 
     const isNow = currentMonth === NOW_MONTH;
     const label = monthLabel(currentMonth) + (isNow ? " (now)" : "");
-    const n = countActive(allWorksites.features, currentMonth);
+    const n = cachedTotal(currentMonth);
 
     text.innerHTML = n === 0
         ? `No active worksites in ${label}. Try another month.`
-        : `<strong>${n}</strong> worksite${n === 1 ? "" : "s"} ${isNow ? "active" : "in"} ${label}`;
+        : `<strong id="month-count">${shownCount.toLocaleString("en-CA")}</strong> worksite${n === 1 ? "" : "s"} ${isNow ? "active" : "in"} ${label}`;
+    if (n > 0) tweenNumber(document.getElementById("month-count"), shownCount, n, 500);
+    shownCount = n;
 
     document.getElementById("now-button").disabled = isNow;
 
@@ -922,6 +963,10 @@ function updateMonthText() {
         note = "Future months only show permits already issued.";
     }
     document.getElementById("month-note").innerHTML = note;
+
+    // FULL SCREEN: status line in the top bar
+    document.getElementById("map-bar-status").textContent =
+        `${n.toLocaleString("en-CA")} worksites · ${label}`;
 }
 
 // ==================================================
@@ -938,3 +983,670 @@ toggleButton.addEventListener("click", () => {
 
 // After the slide, let Leaflet fill the new space
 sidebar.addEventListener("transitionend", () => map.invalidateSize());
+
+// ==================================================
+// PAGE 3: SMALL MAP THAT OPENS FULL SCREEN
+// ==================================================
+const exploreSection = document.getElementById("explore");
+const mapOpenButton  = document.getElementById("map-open");
+const mapCloseButton = document.getElementById("map-close");
+
+// Leaflet needs to re-measure its box after the size changes,
+// otherwise parts of the map stay grey
+function refreshMapSize() {
+    requestAnimationFrame(() => map.invalidateSize());
+    setTimeout(() => map.invalidateSize(), 300);   // again after the animation
+}
+
+function isMapOpen() {
+    return exploreSection.classList.contains("is-open");
+}
+
+function openMap() {
+    exploreSection.classList.add("is-open");
+    document.body.classList.add("map-open-lock");
+    refreshMapSize();
+    mapCloseButton.focus();
+}
+
+function closeMap() {
+    stopPlay();
+    exploreSection.classList.remove("is-open");
+    document.body.classList.remove("map-open-lock");
+    refreshMapSize();
+    mapOpenButton.focus({ preventScroll: true });
+}
+
+mapOpenButton.addEventListener("click", openMap);
+mapCloseButton.addEventListener("click", closeMap);
+
+// ==================================================
+// PAGE 3: TOP BOROUGHS LIST
+// ==================================================
+function updateTopBoroughs() {
+    const list = document.getElementById("top-list");
+    if (!list || !boroughFillLayer) return;
+
+    // Boroughs only (linked cities have no data), most worksites first
+    const ranked = [];
+    boroughFillLayer.eachLayer(l => {
+        if (!isLinkedCity(l.feature)) ranked.push(l.feature);
+    });
+    ranked.sort((a, b) => b.properties.count - a.properties.count);
+
+    const top = ranked.slice(0, 5);
+    const max = (top[0] && top[0].properties.count) || 1;
+
+    list.innerHTML = top.map((f, i) => {
+        const p = f.properties;
+        const width = Math.round(p.count / max * 100);
+        return `
+            <li>
+                <button class="top-row" type="button" data-i="${i}">
+                    <span class="top-rank">${i + 1}</span>
+                    <span class="top-name">${p.NOM}</span>
+                    <span class="top-count">${p.count}</span>
+                    <span class="top-bar"><i style="width:${width}%"></i></span>
+                </button>
+            </li>`;
+    }).join("");
+
+    // Click a borough: open the map full screen, then zoom on that borough
+    list.querySelectorAll(".top-row").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const feature = top[Number(btn.dataset.i)];
+            openMap();
+            setTimeout(() => focusOn(feature), 350);   // wait for the map to finish opening
+        });
+    });
+
+    document.getElementById("top-note").textContent =
+        `Active worksites, ${monthLabel(currentMonth)}`;
+}
+
+// ==================================================
+// FULL SCREEN: SIDEBAR TABS
+// ==================================================
+const tabButtons = document.querySelectorAll(".tab");
+
+function showTab(name) {
+    tabButtons.forEach(btn => {
+        const on = btn.dataset.tab === name;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", on);
+    });
+    document.querySelectorAll(".tab-panel").forEach(panel => {
+        panel.classList.toggle("is-active", panel.id === "tab-" + name);
+    });
+}
+
+tabButtons.forEach(btn => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
+
+// ==================================================
+// SMOOTH MONTHS: cache, dots, counting number
+// ==================================================
+const monthTotals = {};
+let allDots = [];
+let shownCount = 0;
+let dotAnimTimer = null;
+let tweenFrame = null;
+
+// Count a borough's or hexagon's worksites for a month, only once
+function cachedCount(p, month) {
+    if (!p.monthCounts) p.monthCounts = {};
+    if (p.monthCounts[month] === undefined) p.monthCounts[month] = countActive(p.worksiteList, month);
+    return p.monthCounts[month];
+}
+
+// Island total for a month, only once
+function cachedTotal(month) {
+    if (monthTotals[month] === undefined) monthTotals[month] = countActive(allWorksites.features, month);
+    return monthTotals[month];
+}
+
+// Count every month a little at a time, without freezing the page
+function warmMonthCache() {
+    let i = 0;
+    (function step() {
+        if (i >= months.length) return;
+        const m = months[i++];
+        boroughFillLayer.eachLayer(l => cachedCount(l.feature.properties, m));
+        hexGeoLayer.eachLayer(l => cachedCount(l.feature.properties, m));
+        cachedTotal(m);
+        setTimeout(step, 30);
+    })();
+}
+
+// Show this month's dots and hide the others; new ones "pop" in
+function updateDots() {
+    if (!worksiteGeoLayer || !allDots.length) return;
+
+    const el = map.getContainer();
+    el.classList.add("animate-dots");
+    clearTimeout(dotAnimTimer);
+    dotAnimTimer = setTimeout(() => el.classList.remove("animate-dots"), 600);
+
+    const radius = getPointRadius(map.getZoom());
+    allDots.forEach(layer => {
+        const on = isActive(layer.feature.properties, currentMonth);
+        const shown = worksiteGeoLayer.hasLayer(layer);
+        if (on && !shown) { layer.setRadius(radius); worksiteGeoLayer.addLayer(layer); }
+        else if (!on && shown) worksiteGeoLayer.removeLayer(layer);
+    });
+}
+
+// Count a number up or down smoothly (like the cover page)
+function tweenNumber(el, from, to, ms) {
+    if (!el) return;
+    cancelAnimationFrame(tweenFrame);
+    const t0 = performance.now();
+    const step = now => {
+        const t = Math.min((now - t0) / ms, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        el.textContent = Math.round(from + (to - from) * eased).toLocaleString("en-CA");
+        if (t < 1) tweenFrame = requestAnimationFrame(step);
+    };
+    tweenFrame = requestAnimationFrame(step);
+}
+
+// ---------- label ----------
+function showNoteFor(month) {
+    if (month < TRACKING_START) return "Tracking started in September 2026, so earlier months look emptier.";
+    if (KNOWN_GAPS[month]) return KNOWN_GAPS[month];
+    if (month > NOW_MONTH) return "Future: only permits issued so far.";
+    return "";
+}
+
+function updateShowLabel() {
+    showLabel.innerHTML = `
+        <div class="show-month-name">${monthLabel(currentMonth)}</div>
+        <div class="show-month-note">${showNoteFor(currentMonth)}</div>`;
+}
+
+// ---------- outlines draw themselves (like the cover page) ----------
+function drawOutlines() {
+    showOutlineLayer.eachLayer(l => {
+        const el = l.getElement();
+        if (!el) return;
+        el.setAttribute("pathLength", "1");
+        el.classList.remove("drawing");
+        void el.getBoundingClientRect();   // restart the animation
+        el.classList.add("drawing");
+    });
+}
+
+// ---------- entering and leaving ----------
+function fadeLayersIn() {
+    const el = map.getContainer();
+    el.classList.add("fade-layers");
+    clearTimeout(layerFadeTimer);
+    layerFadeTimer = setTimeout(() => el.classList.remove("fade-layers"), 700);
+}
+
+function enterShowMode() {
+    if (showMode || !showOutlineLayer) return;
+    finishShowExit();   // in case we're still fading out from the last show
+    showMode = true;
+
+    const el = map.getContainer();
+    el.classList.add("show-mode", "leaving-normal");   // dim the basemap, fade the colours out
+    map.closePopup();
+
+    clearTimeout(showSwitchTimer);
+    showSwitchTimer = setTimeout(() => {               // after the fade: switch to the night view
+        el.classList.remove("leaving-normal");
+        if (!showMode) return;
+        updateLayers();
+        drawOutlines();
+        updateShowDotSize();
+        updateShowLabel();
+        updateShowDots(true);
+    }, 500);
+}
+
+function exitShowMode() {
+    if (!showMode) return;
+    showMode = false;
+    clearTimeout(showSwitchTimer);
+    clearShowQueue();
+
+    const el = map.getContainer();
+    el.classList.remove("show-mode", "leaving-normal");
+    el.classList.add("leaving-show");   // dots and outlines fade out…
+    fadeLayersIn();                      // …while the normal map fades back in
+    updateLayers();
+
+    clearTimeout(showCleanupTimer);
+    showCleanupTimer = setTimeout(finishShowExit, 500);
+}
+
+function finishShowExit() {
+    clearTimeout(showCleanupTimer);
+    showDots.forEach(dot => {
+        if (dot._leaving) { clearTimeout(dot._leaving); dot._leaving = null; }
+    });
+    showLayer.clearLayers();
+    map.removeLayer(showLayer);
+    if (showOutlineLayer) map.removeLayer(showOutlineLayer);
+    map.getContainer().classList.remove("leaving-show");
+}
+
+// Clicking the map during the show: pause, then work as usual
+map.on("click", e => {
+    if (!showMode) return;
+    stopPlay();
+    const borough = boroughAt(e.latlng);
+    if (borough) focusOn(borough);
+});
+
+// Pop in the month's new worksites, fade out the ones that ended
+function updateShowDots() {
+    showDots.forEach(dot => {
+        const on = isActive(dot.feature.properties, currentMonth);
+        const onMap = showLayer.hasLayer(dot);
+
+        if (on) {
+            if (!onMap) showLayer.addLayer(dot);
+            else if (dot._leaving) {                  // came back before fading out
+                clearTimeout(dot._leaving);
+                dot._leaving = null;
+                const el = dot.getElement();
+                if (el) el.classList.remove("show-dot-out");
+            }
+        } else if (onMap && !dot._leaving) {
+            const el = dot.getElement();
+            if (el) el.classList.add("show-dot-out");     // fade…
+            dot._leaving = setTimeout(() => {             // …then remove
+                showLayer.removeLayer(dot);
+                dot._leaving = null;
+            }, 400);
+        }
+    });
+}
+
+function updateShowDotSize() {
+    const r = showRadius(map.getZoom());
+    showDots.forEach(dot => dot.setRadius(r));
+}
+
+// Data limits, shown under the big month label
+function showNoteFor(month) {
+    if (month < TRACKING_START) return "Tracking started in September 2026, so earlier months look emptier.";
+    if (KNOWN_GAPS[month]) return KNOWN_GAPS[month];
+    if (month > NOW_MONTH) return "Future: only permits issued so far.";
+    return "";
+}
+
+function updateShowLabel() {
+    showLabel.innerHTML = `
+        <div class="show-month-name">${monthLabel(currentMonth)}</div>
+        <div class="show-month-note">${showNoteFor(currentMonth)}</div>`;
+}
+
+// Fade the normal layers back in when leaving the show
+function fadeLayersIn() {
+    const el = map.getContainer();
+    el.classList.add("fade-layers");
+    clearTimeout(layerFadeTimer);
+    layerFadeTimer = setTimeout(() => el.classList.remove("fade-layers"), 700);
+}
+
+function enterShowMode() {
+    if (showMode || !showOutlineLayer) return;
+    showMode = true;
+    map.getContainer().classList.add("show-mode");
+    map.closePopup();
+    updateShowDotSize();
+    updateShowDots();
+    updateShowLabel();
+    updateLayers();
+}
+
+function exitShowMode() {
+    if (!showMode) return;
+    showMode = false;
+    map.getContainer().classList.remove("show-mode");
+    showDots.forEach(dot => {
+        if (dot._leaving) { clearTimeout(dot._leaving); dot._leaving = null; }
+    });
+    showLayer.clearLayers();
+    map.removeLayer(showLayer);
+    map.removeLayer(showOutlineLayer);
+    fadeLayersIn();
+    updateLayers();   // back to boroughs / hexagons / worksites for this zoom
+}
+
+// Clicking the map during the show: pause, then work as usual
+map.on("click", e => {
+    if (!showMode) return;
+    stopPlay();
+    const borough = boroughAt(e.latlng);
+    if (borough) focusOn(borough);
+});
+
+// ==================================================
+// PLAY + SHOW MODE (smooth, one worksite at a time)
+// ==================================================
+const SHOW_SPEED = 30;        // days per second (30 ≈ one month per second)
+const FILL_IN_MS = 1200;      // how long the first dots take to sprinkle in
+const POP_MS = 380;           // pop-in time for each worksite
+const FADE_MS = 450;          // fade-out time when a worksite ends
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const playButton = document.getElementById("play-button");
+let playing = false;
+let showMode = false;
+let showOutlineLayer = null;
+let layerFadeTimer = null;
+let showSwitchTimer = null;
+let showStopTimer = null;
+
+// ---------- one canvas over the map for the whole show ----------
+const showCanvas = L.DomUtil.create("canvas", "show-canvas", map.getContainer());
+const showCtx = showCanvas.getContext("2d");
+const showLabel = L.DomUtil.create("div", "show-month", map.getContainer());
+
+function sizeShowCanvas() {
+    const size = map.getSize();
+    const dpr = window.devicePixelRatio || 1;
+    showCanvas.width = size.x * dpr;
+    showCanvas.height = size.y * dpr;
+    showCanvas.style.width = size.x + "px";
+    showCanvas.style.height = size.y + "px";
+    showCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+map.on("resize", sizeShowCanvas);
+sizeShowCanvas();
+
+// hide the dots during the zoom animation, redraw after
+map.on("zoomstart", () => { showCanvas.style.visibility = "hidden"; });
+map.on("zoomend", () => { showCanvas.style.visibility = ""; });
+
+// a glowing dot, drawn once and then stamped for every worksite
+const dotSprite = document.createElement("canvas");
+dotSprite.width = dotSprite.height = 64;
+(() => {
+    const g = dotSprite.getContext("2d");
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255, 214, 150, 1)");
+    grad.addColorStop(0.16, "rgba(255, 140, 0, 0.95)");
+    grad.addColorStop(0.32, "rgba(255, 140, 0, 0.3)");
+    grad.addColorStop(1, "rgba(255, 140, 0, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+})();
+
+function showRadius(zoom) {
+    return Math.max(1.6, 1.6 + (zoom - 11) * 1.1);
+}
+
+// ---------- every worksite's start and end, in date order ----------
+let showItems = [];
+let showEvents = [];
+
+function toTime(iso) {
+    if (!iso) return null;
+    const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+    return new Date(y, m - 1, d).getTime();
+}
+
+function buildShowDots(data) {
+    showItems = data.features
+        .filter(f => f.geometry && f.geometry.type === "Point")
+        .map(f => {
+            const p = f.properties;
+            // ended early? use the last day the City listed it
+            let endIso = p.end_date;
+            if (p.listed === false && p.last_seen && (!endIso || p.last_seen < endIso)) endIso = p.last_seen;
+            const [lng, lat] = f.geometry.coordinates;
+            const end = toTime(endIso);
+            return {
+                latlng: L.latLng(lat, lng),
+                start: toTime(p.start_date),
+                end: end === null ? Infinity : end,
+                born: 0,
+                dying: 0
+            };
+        })
+        .filter(it => it.start !== null);
+
+    showEvents = [];
+    showItems.forEach(it => {
+        showEvents.push({ t: it.start, type: 1, it });                       // appears
+        if (isFinite(it.end)) showEvents.push({ t: it.end + DAY_MS, type: 0, it });   // fades after its last day
+    });
+    showEvents.sort((a, b) => a.t - b.t);
+}
+
+// ---------- the clock ----------
+let clockTime = 0, clockEnd = 0, eventIndex = 0, lastFrame = 0, showRaf = null, shownMonth = null;
+const activeItems = new Set();
+
+function monthStart(month) {
+    const [y, m] = month.split("-").map(Number);
+    return new Date(y, m - 1, 1).getTime();
+}
+function monthOf(t) {
+    const d = new Date(t);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function startClock(fromMonth) {
+    const now = performance.now();
+    clockTime = monthStart(fromMonth);
+    const [ly, lm] = LAST_MONTH.split("-").map(Number);
+    clockEnd = new Date(ly, lm, 1).getTime();
+
+    // worksites already active: sprinkle them in
+    activeItems.clear();
+    showItems.forEach(it => {
+        it.dying = 0;
+        if (it.start <= clockTime && it.end + DAY_MS > clockTime) {
+            it.born = now + Math.random() * FILL_IN_MS;
+            activeItems.add(it);
+        }
+    });
+
+    eventIndex = showEvents.findIndex(e => e.t > clockTime);
+    if (eventIndex === -1) eventIndex = showEvents.length;
+    shownMonth = fromMonth;
+    lastFrame = now;
+    cancelAnimationFrame(showRaf);
+    showRaf = requestAnimationFrame(tick);
+}
+
+function tick(now) {
+    const dt = Math.min(now - lastFrame, 100);
+    lastFrame = now;
+    if (playing) clockTime += dt / 1000 * SHOW_SPEED * DAY_MS;
+
+    // every worksite whose date has come: pop in or start fading
+    while (eventIndex < showEvents.length && showEvents[eventIndex].t <= clockTime) {
+        const { type, it } = showEvents[eventIndex++];
+        if (type === 1) { it.born = now; it.dying = 0; activeItems.add(it); }
+        else if (activeItems.has(it) && !it.dying) it.dying = now;
+    }
+
+    // new month: update the label, slider and count (light work only)
+    const m = monthOf(clockTime);
+    if (playing && m !== shownMonth && months.includes(m)) {
+        shownMonth = m;
+        onShowMonth(m);
+    }
+    if (playing && clockTime >= clockEnd) stopPlay();
+
+    drawShow(now);
+    showRaf = requestAnimationFrame(tick);
+}
+
+function easeOutBack(x) {
+    const c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function drawShow(now) {
+    const size = map.getSize();
+    showCtx.clearRect(0, 0, size.x, size.y);
+    showCtx.globalCompositeOperation = "lighter";   // overlapping glows add up
+    const base = showRadius(map.getZoom()) * 7;
+
+    activeItems.forEach(it => {
+        const age = now - it.born;
+        if (age < 0) return;                          // still waiting to sprinkle in
+
+        let alpha = 1;
+        if (it.dying) {
+            const f = (now - it.dying) / FADE_MS;
+            if (f >= 1) { activeItems.delete(it); return; }
+            alpha = 1 - f;
+        }
+
+        const pt = map.latLngToContainerPoint(it.latlng);
+        if (pt.x < -20 || pt.y < -20 || pt.x > size.x + 20 || pt.y > size.y + 20) return;
+
+        const s = base * easeOutBack(Math.min(age / POP_MS, 1));   // pop with a small bounce
+        if (s <= 0) return;
+        showCtx.globalAlpha = alpha;
+        showCtx.drawImage(dotSprite, pt.x - s / 2, pt.y - s / 2, s, s);
+    });
+    showCtx.globalAlpha = 1;
+}
+
+function onShowMonth(m) {
+    currentMonth = m;
+    monthSlider.value = months.indexOf(m);
+    updateShowLabel();
+    updateMonthText();
+}
+
+// ---------- big month label ----------
+function showNoteFor(month) {
+    if (month < TRACKING_START) return "Tracking started in September 2026, so earlier months look emptier.";
+    if (KNOWN_GAPS[month]) return KNOWN_GAPS[month];
+    if (month > NOW_MONTH) return "Future: only permits issued so far.";
+    return "";
+}
+
+function updateShowLabel() {
+    showLabel.innerHTML = `
+        <div class="show-month-name">${monthLabel(currentMonth)}</div>
+        <div class="show-month-note">${showNoteFor(currentMonth)}</div>`;
+}
+
+// ---------- outlines draw themselves (like the cover page) ----------
+function drawOutlines() {
+    showOutlineLayer.eachLayer(l => {
+        const el = l.getElement();
+        if (!el) return;
+        el.setAttribute("pathLength", "1");
+        el.classList.remove("drawing");
+        void el.getBoundingClientRect();
+        el.classList.add("drawing");
+    });
+}
+
+// ---------- entering and leaving ----------
+function fadeLayersIn() {
+    const el = map.getContainer();
+    el.classList.add("fade-layers");
+    clearTimeout(layerFadeTimer);
+    layerFadeTimer = setTimeout(() => el.classList.remove("fade-layers"), 700);
+}
+
+function enterShowMode() {
+    if (showMode || !showOutlineLayer || !showItems.length) return false;
+    finishShowExit();
+    showMode = true;
+
+    const el = map.getContainer();
+    el.classList.add("show-mode", "leaving-normal");   // dim the map, fade the colours out
+    map.closePopup();
+    updateShowLabel();
+
+    clearTimeout(showSwitchTimer);
+    showSwitchTimer = setTimeout(() => {               // then switch to the night view
+        el.classList.remove("leaving-normal");
+        if (!showMode) return;
+        updateLayers();
+        drawOutlines();
+        startClock(currentMonth);
+    }, 500);
+    return true;
+}
+
+function exitShowMode() {
+    if (!showMode) return;
+    showMode = false;
+    clearTimeout(showSwitchTimer);
+
+    const el = map.getContainer();
+    el.classList.remove("show-mode", "leaving-normal");
+    el.classList.add("leaving-show");          // dots and outlines fade out…
+
+    requestAnimationFrame(() => {              // …while the normal map is rebuilt once and fades in
+        applyMonth();
+        fadeLayersIn();
+        updateLayers();
+    });
+
+    clearTimeout(showStopTimer);
+    showStopTimer = setTimeout(finishShowExit, 550);
+}
+
+function finishShowExit() {
+    clearTimeout(showStopTimer);
+    cancelAnimationFrame(showRaf);
+    showRaf = null;
+    activeItems.clear();
+    const size = map.getSize();
+    showCtx.clearRect(0, 0, size.x, size.y);
+    if (showOutlineLayer) map.removeLayer(showOutlineLayer);
+    map.getContainer().classList.remove("leaving-show");
+}
+
+// ---------- play / pause ----------
+function startPlay() {
+    if (Number(monthSlider.value) >= months.length - 1) {   // at the end? start over
+        monthSlider.value = 0;
+        currentMonth = months[0];
+    }
+    if (!enterShowMode()) return;   // data not loaded yet
+    playing = true;
+    playButton.textContent = "❚❚";
+    playButton.setAttribute("aria-label", "Pause");
+}
+
+function stopPlay() {
+    if (!playing && !showMode) return;
+    playing = false;
+    playButton.textContent = "▶";
+    playButton.setAttribute("aria-label", "Play through the months");
+    exitShowMode();
+}
+
+playButton.addEventListener("click", () => (playing ? stopPlay() : startPlay()));
+monthSlider.addEventListener("input", stopPlay);
+document.getElementById("now-button").addEventListener("click", stopPlay);
+
+// Clicking the map during the show: pause, then work as usual
+map.on("click", e => {
+    if (!showMode) return;
+    stopPlay();
+    const borough = boroughAt(e.latlng);
+    if (borough) focusOn(borough);
+});
+
+// ==================================================
+// "WATCH CONSTRUCTION OVER TIME" BUTTONS
+// ==================================================
+document.querySelectorAll("[data-start-show]").forEach(btn => {
+    btn.addEventListener("click", () => {
+        if (playing) return;
+        if (btn.hasAttribute("data-open-map") && !isMapOpen()) {
+            openMap();
+            setTimeout(startPlay, 400);   // let the map finish opening first
+        } else {
+            startPlay();
+        }
+    });
+});

@@ -102,7 +102,25 @@
 
   <button class="facts-next" id="facts-next" type="button">Explore the map ↓</button>
 </section>
-  <div class="app-container"> 
+<section id="explore" class="explore">
+  <div class="intro-grid" aria-hidden="true"></div>
+
+  <header class="facts-head">
+    <p class="facts-eyebrow">02 — The map</p>
+    <h2 class="facts-title">Where construction is right now</h2>
+  </header>
+
+  <div class="explore-body">
+    <div class="map-card" id="map-card">
+
+      <!-- top bar: only visible in full screen -->
+      <div class="map-bar">
+        <p class="facts-eyebrow">02 — The map</p>
+        <span class="map-bar-status" id="map-bar-status"></span>
+        <button class="map-close" id="map-close" type="button" aria-label="Close full-screen map">✕</button>
+      </div>
+
+      <div class="app-container">
 
         <!-- LEFT: MAP -->
         <div id="map"></div>
@@ -112,40 +130,101 @@
 
         <!-- RIGHT: SIDEBAR -->
         <aside class="sidebar">
+          <div class="tabs" role="tablist">
+            <button class="tab is-active" type="button" role="tab" data-tab="explore" aria-selected="true">Explore</button>
+            <button class="tab" type="button" role="tab" data-tab="borough" aria-selected="false">Borough</button>
+            <button class="tab" type="button" role="tab" data-tab="about" aria-selected="false">About</button>
+          </div>
+
+          <!-- EXPLORE -->
+          <section class="tab-panel is-active" id="tab-explore" role="tabpanel">
+            <h1>Explore the map</h1>
+
+            <button class="show-start" type="button" data-start-show>
+              <span class="show-start-icon">▶</span>
+              <span>
+                <strong>Watch construction over time</strong>
+                <small>Every worksite appears on its start date</small>
+              </span>
+            </button>
+
+            <h2>How to use this map</h2>
+            <ol>
+              <li><strong>Boroughs:</strong> click a borough to focus on it.</li>
+              <li><strong>Hexagons:</strong> zoom in to see density in 500 m hexagons.</li>
+              <li><strong>Worksites:</strong> zoom in further and click a dot for details.</li>
+              <li><strong>Time:</strong> drag the slider at the bottom to see another month.</li>
+              <li><strong>Show mode:</strong> press ▶ to watch worksites pop in and fade out over time. Click the map, press ❚❚ or Esc to stop and explore.</li>
+            </ol>
+          </section>
+
+          <!-- BOROUGH -->
+          <section class="tab-panel" id="tab-borough" role="tabpanel">
+            <p class="panel-empty">Click a borough on the map to see its facts here.</p>
+          </section>
+
+          <!-- ABOUT -->
+          <section class="tab-panel" id="tab-about" role="tabpanel">
             <h1>Montréal Construction Observatory</h1>
 
             <h2>About this map</h2>
             <p>
-                This interactive map helps visualize the concentration of construction
-                worksites across the Island of Montréal. It's designed for anyone who
-                wants to explore where construction activity is happening. You are able to compare
-                between boroughs and see how construction affect each one differently 
+              This interactive map shows where construction worksites are concentrated
+              across the Island of Montréal. You can compare boroughs and see how
+              construction affects each one differently. Unlike the City's own map,
+              it keeps a history of past worksites.
             </p>
-
-            <h2>How to use this map</h2>
-            <ol>
-                <li>
-                    <strong>Borough level:</strong> Click on a borough to see its
-                    construction concentration.
-                </li>
-                <li>
-                    <strong>Hexagon level:</strong> Zoom in to see construction
-                    density as hexagons.
-                </li>
-            </ol>
 
             <h2>Data sources</h2>
-            <p>All from the Ville de Montréal open data portal, under the CC BY 4.0 licence:</p>
-            <p>Ville de Montréal Open Data – <a href="https://donnees.montreal.ca/dataset/info-travaux/resource/cc41b532-f12d-40fb-9f55-eb58c9a2b12b" target="_blank">Entraves et travaux en cours</a> </p> 
-            <p>Government of Canada Open Data – <a href="https://open.canada.ca/data/en/dataset/0f2e7b9c-1d3e-4f5c-8b6e-1f3e5f1c5b6e" target="_blank"> Montreal Boroughs</a></p>
+            <p>Ville de Montréal Open Data – <a href="https://donnees.montreal.ca/dataset/info-travaux/resource/cc41b532-f12d-40fb-9f55-eb58c9a2b12b" target="_blank">Entraves et travaux en cours</a> (CC BY 4.0)</p>
+            <p>Government of Canada Open Data – <a href="https://open.canada.ca/data/en/dataset/0f2e7b9c-1d3e-4f5c-8b6e-1f3e5f1c5b6e" target="_blank">Montreal Boroughs</a></p>
+
             <h2>Limitations</h2>
             <p>
-                This version shows where construction is concentrated, but it can't
-                measure how severely it affects residents or businesses.
+              The map shows where construction is concentrated, but it can't
+              measure how severely it affects residents or businesses.
             </p>
+          </section>
         </aside>
 
+      </div>
+
+      <!-- FULL SCREEN: bottom timeline -->
+      <div class="timeline" id="timeline">
+        <button class="play-button" id="play-button" type="button" aria-label="Play through the months">▶</button>
+
+        <div class="timeline-label">
+          <span class="timeline-eyebrow">When</span>
+          <div id="month-text" aria-live="polite">Loading…</div>
+        </div>
+
+        <div class="timeline-track">
+          <input type="range" id="month-slider" min="0" max="0" value="0" step="1" aria-label="Choose a month">
+          <div class="timeline-ends">
+            <span id="timeline-start"></span>
+            <span id="timeline-end"></span>
+          </div>
+        </div>
+
+        <button id="now-button" type="button">Now</button>
+
+        <div id="month-note" class="month-note"></div>
+      </div>
+
+      <!-- covers the small map: click to open full screen -->
+      <button class="map-open" id="map-open" type="button" aria-label="Open the full-screen map">
+        <span>Click to explore ↗</span>
+      </button>
     </div>
+
+    <aside class="top-boroughs" id="top-boroughs">
+      <p class="facts-eyebrow">Top boroughs</p>
+      <p class="top-note" id="top-note"></p>
+      <ol id="top-list"></ol>
+      <p class="top-hint">Click a borough to open it on the map.</p>
+    </aside>
+  </div>
+</section>
 
       <!-- Scripts, in order -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -153,8 +232,6 @@
     <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
     <script src="script.js"></script>
     <script src="intro.js"></script>
-</body>
-
 </body>
 
 </html>
