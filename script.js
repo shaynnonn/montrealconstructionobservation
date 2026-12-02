@@ -24,10 +24,8 @@ function getPointRadius(zoom) {
 
 let focusedBorough = null;   // the borough in focus, or null
 let greyLayer = L.layerGroup();   // greys out the other boroughs (rebuilt on each focus)              // greys out the other boroughs
-// Search bar: find an address and zoom to it
-let searchMarker;
-
 let focusOutline = null;      // white outline around the borough in focus
+let islandBounds = null;      // the island's outline, used to centre the map
 
 // Linked cities (Westmount, Pointe-Claire, ...) are separate municipalities:
 // the City of Montréal's worksite data doesn't cover them
@@ -130,32 +128,6 @@ function showDataError(err) {
     const text = document.getElementById("month-text");
     if (text) text.textContent = "Data unavailable.";
 }
-
-L.Control.geocoder({
-    defaultMarkGeocode: false,
-    placeholder: "Search an address in Montréal...",
-    geocoder: L.Control.Geocoder.photon({
-        geocodingQueryParams: {
-            bbox: "-73.98,45.40,-73.47,45.70",
-            lang: "fr"
-        }
-    }),
-    suggestMinLength: 3,
-    suggestTimeout: 300
-})
-.on("markgeocode", function(e) {
-    const place = e.geocode.center;
-
-    // Remove the previous search marker, if any
-    if (searchMarker) map.removeLayer(searchMarker);
-
-    // Zoom in and mark the address
-    map.setView(place, 16);
-    searchMarker = L.marker(place).addTo(map)
-        .bindPopup(e.geocode.name)
-        .openPopup();
-})
-.addTo(map);
 
 // Legend Box in Bottom Left Corner
 
@@ -442,6 +414,9 @@ hexGeoLayer = L.geoJSON(montrealHexagons, {
     }
     
 }).addTo(hexagonLayer);
+
+        islandBounds = boroughFillLayer.getBounds();
+        map.fitBounds(islandBounds, { padding: [20, 20] });
 
                 updateLayers();
         applyMonth();     // HISTORY: count and colour everything for the current month
@@ -752,7 +727,7 @@ function exitFocus() {
     if (focusOutline) map.removeLayer(focusOutline);
     focusOutline = null;
     updateFocusPanel();   // Borough tab goes back to its empty message
-    map.setView([45.55, -73.65], 11), {duration: 0.8};
+    if (islandBounds) map.fitBounds(islandBounds, { padding: [20, 20] });
     updateLayers();
 }
 
@@ -862,6 +837,7 @@ document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     if (showMode) stopPlay();              // 1st: stop the show
     else if (focusedBorough) exitFocus();  // then: leave the borough
+    else if (nearPlace) clearNearYou();    // then: close the search results
     else if (isMapOpen()) closeMap();      // then: close full screen
 });
 // Click outside Montréal (river, off-island) to leave focus mode
@@ -934,6 +910,7 @@ function applyMonth() {
     updateFocusPanel();
     updateMonthText();
     updateTopBoroughs();
+    renderNearYou();      // EXPLORE: refresh "Near you" for this month
 }
 
 function updateMonthText() {
@@ -995,7 +972,13 @@ const mapCloseButton = document.getElementById("map-close");
 // otherwise parts of the map stay grey
 function refreshMapSize() {
     requestAnimationFrame(() => map.invalidateSize());
-    setTimeout(() => map.invalidateSize(), 300);   // again after the animation
+    setTimeout(() => {
+        map.invalidateSize();   // again after the animation
+        // re-centre on the island, unless a borough is in focus or a search is showing
+        if (islandBounds && !focusedBorough && !nearPlace) {
+            map.fitBounds(islandBounds, { padding: [20, 20] });
+        }
+    }, 300);
 }
 
 function isMapOpen() {
@@ -1650,3 +1633,297 @@ document.querySelectorAll("[data-start-show]").forEach(btn => {
         }
     });
 });
+
+// ==================================================
+// EXPLORE TAB: SEARCH + "WHAT'S NEAR YOU"
+// ==================================================
+const searchGeocoder = L.Control.Geocoder.photon({
+    geocodingQueryParams: { bbox: "-73.98,45.40,-73.47,45.70", lang: "fr" }
+});
+const searchForm    = document.getElementById("near-search");
+const searchInput   = document.getElementById("near-input");
+const searchResults = document.getElementById("near-results");
+const nearBox       = document.getElementById("near-you");
+const exploreTab    = document.getElementById("tab-explore");
+
+map.createPane("nearPane");                        // the circle sits above the hexagons
+map.getPane("nearPane").style.zIndex = 440;
+map.getPane("nearPane").style.pointerEvents = "none";
+const nearLayer = L.layerGroup().addTo(map);
+
+let nearPlace = null;     // { latlng, name }
+let nearRadius = 500;     // metres
+let nearList = [];        // the closest worksites shown in the list
+let searchTimer = null;
+let searchToken = 0;
+
+// Make text from the data safe to put in the page
+function esc(s) {
+    return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function fmtDist(d) {
+    return d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`;
+}
+
+// ---------- searching ----------
+function runSearch(q, pickIfOne) {
+    const token = ++searchToken;
+    searchResults.innerHTML = `<p class="near-msg">Searching…</p>`;
+    searchGeocoder.geocode(q, results => {
+        if (token !== searchToken) return;   // an older search finished late: ignore it
+        searchResults.innerHTML = "";
+        if (!results || !results.length) {
+            searchResults.innerHTML = `<p class="near-msg">No address found. Try adding a street number or a borough.</p>`;
+            return;
+        }
+        if (pickIfOne && results.length === 1) { pickResult(results[0]); return; }
+        results.slice(0, 5).forEach(r => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "near-option";
+            btn.textContent = r.name;
+            btn.addEventListener("click", () => pickResult(r));
+            searchResults.appendChild(btn);
+        });
+    });
+}
+
+function pickResult(r) {
+    searchToken++;
+    searchResults.innerHTML = "";
+    searchInput.value = r.name;
+    if (playing) stopPlay();
+    jumpToNow();                     // a new search shows what's there right now
+    showNearYou(r.center, r.name);
+}
+
+// Move the slider back to the current month (if it isn't there already)
+function jumpToNow() {
+    if (currentMonth === NOW_MONTH) return;
+    monthSlider.value = nowIndex;
+    currentMonth = NOW_MONTH;
+    applyMonth();
+}
+
+// suggestions while typing
+searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = searchInput.value.trim();
+    if (q.length < 3) {
+        searchResults.innerHTML = "";
+        if (!q && nearPlace) clearNearYou();   // box emptied (or × clicked): close the results
+        return;
+    }
+    searchTimer = setTimeout(() => runSearch(q, false), 350);
+});
+
+// Enter / the → button
+searchForm.addEventListener("submit", e => {
+    e.preventDefault();
+    clearTimeout(searchTimer);
+    const q = searchInput.value.trim();
+    if (q.length < 3) {
+        searchResults.innerHTML = `<p class="near-msg">Type at least 3 characters.</p>`;
+        return;
+    }
+    runSearch(q, true);
+});
+
+// ---------- the circle on the map ----------
+function showNearYou(latlng, name, fit = true) {
+    if (playing) stopPlay();
+    if (focusedBorough) exitFocus();
+
+    nearPlace = { latlng: L.latLng(latlng), name };
+    nearLayer.clearLayers();
+
+    const circle = L.circle(nearPlace.latlng, {
+        pane: "nearPane",
+        radius: nearRadius,
+        color: "#f5f3ec",
+        weight: 1.5,
+        dashArray: "4 6",
+        fillColor: "#1636a8",
+        fillOpacity: 0.12,
+        interactive: false
+    }).addTo(nearLayer);
+
+    L.circleMarker(nearPlace.latlng, {
+        pane: "nearPane",
+        radius: 7,
+        color: "#1636a8",
+        weight: 3,
+        fillColor: "#f5f3ec",
+        fillOpacity: 1,
+        interactive: false
+    }).addTo(nearLayer);
+
+    if (fit) map.fitBounds(circle.getBounds(), { padding: [30, 30] });
+    renderNearYou();
+    showTab("explore");
+    if (appContainer.classList.contains("sidebar-closed")) toggleButton.click();   // make sure the facts are visible
+    sidebar.scrollTop = 0;                                                          // start at the top of the results
+}
+
+function clearNearYou() {
+    nearPlace = null;
+    nearLayer.clearLayers();
+    searchInput.value = "";
+    searchResults.innerHTML = "";
+    renderNearYou();
+    if (islandBounds) map.fitBounds(islandBounds, { padding: [20, 20] });
+}
+
+// ---------- the facts ----------
+function montrealDensity() {
+    let count = 0, area = 0;
+    boroughFillLayer.eachLayer(l => {
+        if (isLinkedCity(l.feature)) return;
+        count += l.feature.properties.count;
+        area += l.feature.properties.areaKm2;
+    });
+    return area ? count / area : 0;
+}
+
+function renderNearYou() {
+    if (!nearBox) return;
+    const showing = !!(nearPlace && allWorksites);
+    exploreTab.classList.toggle("has-results", showing);   // hide the rest of Explore while results show
+    if (!showing) { nearBox.innerHTML = ""; return; }
+
+    const here = nearPlace.latlng;
+    const R = nearRadius;
+    const radiusLabel = R >= 1000 ? `${R / 1000} km` : `${R} m`;
+
+    // every worksite inside the circle (any month)
+    const near = [];
+    allWorksites.features.forEach(f => {
+        if (!f.geometry || f.geometry.type !== "Point") return;
+        const [lng, lat] = f.geometry.coordinates;
+        const d = here.distanceTo(L.latLng(lat, lng));
+        if (d <= R) near.push({ p: f.properties, d, lat, lng });
+    });
+
+    // active in the selected month, closest first (a renewed permit counts once)
+    const active = near.filter(n => isActive(n.p, currentMonth)).sort((a, b) => a.d - b.d);
+    const activeCount = new Set(active.map(n => n.p.chain_id || n.p.permit_id)).size;
+
+    const radiusButtons = [250, 500, 1000].map(r =>
+        `<button type="button" data-radius="${r}" class="${r === R ? "is-active" : ""}">${r >= 1000 ? r / 1000 + " km" : r + " m"}</button>`
+    ).join("");
+
+    let html = `
+        <button type="button" class="near-back">← Back to explore <span class="key-hint">Esc</span></button>
+        <p class="borough-eyebrow">Near you · ${monthLabel(currentMonth)}</p>
+        <p class="near-place">${esc(nearPlace.name)}</p>
+        <div class="near-radius">${radiusButtons}</div>
+        <div class="near-big">
+            <span class="borough-num">${activeCount}</span>
+            <span class="borough-unit">active worksite${activeCount === 1 ? "" : "s"} within ${radiusLabel}</span>
+        </div>`;
+
+    nearList = [];
+
+    if (activeCount === 0) {
+        html += `<p class="near-compare">Nothing active around here in ${monthLabel(currentMonth)}. Try a bigger circle or another month.</p>`;
+    } else {
+        // compared with the rest of Montréal
+        const local = activeCount / (Math.PI * (R / 1000) ** 2);
+        const avg = montrealDensity();
+        const ratio = avg ? local / avg : 0;
+        let compare;
+        if (ratio >= 1.5) compare = `That's about <strong>${Math.round(ratio)} times</strong> more than an average part of Montréal.`;
+        else if (ratio <= 0.67) compare = `That's quieter than an average part of Montréal.`;
+        else compare = `That's close to the Montréal average.`;
+        html += `<p class="near-compare">${compare}</p>`;
+
+        // what it blocks
+        const roadClosed     = active.filter(n => n.p.impact_road === "closed");
+        const laneBlocked    = active.filter(n => n.p.impact_road === "lane" || n.p.impact_road === "lane_and_parking").length;
+        const sidewalkClosed = active.filter(n => n.p.impact_sidewalk === "closed").length;
+        const sidewalkNarrow = active.filter(n => n.p.impact_sidewalk === "narrowed").length;
+        const bike           = active.filter(n => n.p.impact_bike === "closed" || n.p.impact_bike === "narrowed").length;
+        const bus            = active.filter(n => n.p.impact_bus).length;
+        const closedStreets  = [...new Set(roadClosed.flatMap(n => n.p.impact_streets || []))].slice(0, 4);
+
+        const blocks = [];
+        if (roadClosed.length) blocks.push(`<li class="impact impact-high">${roadClosed.length} street${roadClosed.length === 1 ? "" : "s"} fully closed${closedStreets.length ? `<small>${closedStreets.map(esc).join(" · ")}</small>` : ""}</li>`);
+        if (sidewalkClosed)    blocks.push(`<li class="impact impact-high">${sidewalkClosed} sidewalk${sidewalkClosed === 1 ? "" : "s"} closed</li>`);
+        if (laneBlocked)       blocks.push(`<li class="impact impact-medium">${laneBlocked} traffic lane${laneBlocked === 1 ? "" : "s"} blocked</li>`);
+        if (sidewalkNarrow)    blocks.push(`<li class="impact impact-medium">${sidewalkNarrow} sidewalk${sidewalkNarrow === 1 ? "" : "s"} partly blocked</li>`);
+        if (bike)              blocks.push(`<li class="impact impact-medium">${bike} bike path${bike === 1 ? "" : "s"} affected</li>`);
+        if (bus)               blocks.push(`<li class="impact impact-medium">${bus} bus stop${bus === 1 ? "" : "s"} moved</li>`);
+
+        html += `<h2>What it blocks</h2>`;
+        html += blocks.length
+            ? `<ul class="near-impacts">${blocks.join("")}</ul>`
+            : `<p class="near-compare">No closures reported nearby.</p>`;
+        html += `<p class="near-privacy">Based on the details the City gives. Some permits have none.</p>`;
+
+        // ---------- good to know: short sentences, only the ones that apply ----------
+        const facts = [];
+        const thisMonth = currentMonth === NOW_MONTH ? "this month" : `in ${monthLabel(currentMonth)}`;
+
+        // a permit that replaces an earlier one (same worksite continuing)
+        const isRenewal  = q => q.chain_size > 1 && q.chain_position > 1;
+        // a permit that has already been followed by a renewal
+        const wasRenewed = q => q.chain_size > 1 && q.chain_position < q.chain_size;
+
+        // 1. Permits scheduled to end this month, not renewed so far
+        const ending = active.filter(n =>
+            (n.p.end_date || "").slice(0, 7) === currentMonth && !wasRenewed(n.p)).length;
+        if (ending) {
+            facts.push(`<strong>${ending}</strong> permit${ending === 1 ? " is" : "s are"} scheduled to end ${thisMonth}. ${ending === 1 ? "It hasn't" : "None has"} been renewed so far.`);
+        }
+
+        // 2 + 3. Next month: truly new worksites vs. worksites continuing under a renewed permit
+        const next = months[months.indexOf(currentMonth) + 1];
+        if (next) {
+            const nextMonth = currentMonth === NOW_MONTH ? "next month" : `in ${monthLabel(next)}`;
+            const startingNext = near.filter(n => (n.p.start_date || "").slice(0, 7) === next);
+            const brandNew   = startingNext.filter(n => !isRenewal(n.p)).length;
+            const continuing = new Set(startingNext.filter(n => isRenewal(n.p)).map(n => n.p.chain_id)).size;
+
+            if (brandNew)   facts.push(`<strong>${brandNew}</strong> new worksite${brandNew === 1 ? " is" : "s are"} planned to start ${nextMonth}.`);
+            if (continuing) facts.push(`<strong>${continuing}</strong> worksite${continuing === 1 ? " continues" : "s continue"} ${nextMonth} under a renewed permit.`);
+        }
+
+        // 4. Who does most of the work around here
+        const org = topValue(active.map(n => n.p.organization));
+        if (org) facts.push(`<strong>${esc(org.name)}</strong> does most of the work around here.`);
+
+        if (facts.length) {
+            html += `<h2>Good to know</h2><ul class="borough-facts">${facts.map(f => `<li>${f}</li>`).join("")}</ul>`;
+        }
+        // the 5 closest worksites
+        nearList = active.slice(0, 5);
+        html += `<h2>Closest worksites</h2><ol class="near-list">${nearList.map((n, i) => `
+            <li><button type="button" class="near-item" data-i="${i}">
+                <span class="near-dist">${fmtDist(n.d)}</span>
+                <span class="near-what">${esc(n.p.reason || "Worksite")}</span>
+                <span class="near-who">${esc(n.p.organization || "Organization not specified")}</span>
+            </button></li>`).join("")}</ol>`;
+    }
+
+    nearBox.innerHTML = html;
+
+    // back to the normal Explore tab
+    nearBox.querySelector(".near-back").addEventListener("click", clearNearYou);
+
+    // circle size
+    nearBox.querySelectorAll("[data-radius]").forEach(btn => btn.addEventListener("click", () => {
+        nearRadius = Number(btn.dataset.radius);
+        showNearYou(nearPlace.latlng, nearPlace.name);
+    }));
+
+    // click a worksite in the list: zoom to it and open its popup
+    nearBox.querySelectorAll(".near-item").forEach(btn => btn.addEventListener("click", () => {
+        const n = nearList[Number(btn.dataset.i)];
+        map.setView([n.lat, n.lng], 17);
+        setTimeout(() => {
+            const layer = allDots.find(l => l.feature.properties.permit_id === n.p.permit_id);
+            if (layer && map.hasLayer(layer)) layer.openPopup();
+        }, 700);
+    }));
+}

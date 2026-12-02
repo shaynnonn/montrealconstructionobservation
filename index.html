@@ -140,22 +140,38 @@
           <section class="tab-panel is-active" id="tab-explore" role="tabpanel">
             <h1>Explore the map</h1>
 
-            <button class="show-start" type="button" data-start-show>
-              <span class="show-start-icon">▶</span>
-              <span>
-                <strong>Watch construction over time</strong>
-                <small>Every worksite appears on its start date</small>
-              </span>
-            </button>
+            <!-- WHAT'S NEAR YOU -->
+            <form class="near-search" id="near-search" role="search">
+              <label for="near-input" class="near-label">What's near you?</label>
+              <div class="near-field">
+                <input id="near-input" type="search" placeholder="Your address or street" autocomplete="off">
+                <button type="submit" aria-label="Search">→</button>
+              </div>
+              <p class="near-privacy">Your address is only sent to the map's search service to find it. This site doesn't save it.</p>
+            </form>
+            <div id="near-results" class="near-results"></div>
+            <div id="near-you" class="near-you"></div>
 
-            <h2>How to use this map</h2>
-            <ol>
-              <li><strong>Boroughs:</strong> click a borough to focus on it.</li>
-              <li><strong>Hexagons:</strong> zoom in to see density in 500 m hexagons.</li>
-              <li><strong>Worksites:</strong> zoom in further and click a dot for details.</li>
-              <li><strong>Time:</strong> drag the slider at the bottom to see another month.</li>
-              <li><strong>Show mode:</strong> press ▶ to watch worksites pop in and fade out over time. Click the map, press ❚❚ or Esc to stop and explore.</li>
-            </ol>
+            <!-- hidden while search results are showing -->
+            <div class="explore-rest">
+              <button class="show-start" type="button" data-start-show>
+                <span class="show-start-icon">▶</span>
+                <span>
+                  <strong>Watch construction over time</strong>
+                  <small>Every worksite appears on its start date</small>
+                </span>
+              </button>
+
+              <h2>How to use this map</h2>
+              <ol>
+                <li><strong>Your street:</strong> search an address to see what's around it.</li>
+                <li><strong>Boroughs:</strong> click a borough to focus on it.</li>
+                <li><strong>Hexagons:</strong> zoom in to see density in 500 m hexagons.</li>
+                <li><strong>Worksites:</strong> zoom in further and click a dot for details.</li>
+                <li><strong>Time:</strong> drag the slider at the bottom to see another month.</li>
+                <li><strong>Show mode:</strong> press ▶ to watch worksites pop in and fade out over time. Click the map, press ❚❚ or Esc to stop and explore.</li>
+              </ol>
+            </div>
           </section>
 
           <!-- BOROUGH -->
