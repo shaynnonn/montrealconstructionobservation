@@ -182,6 +182,43 @@ If that happens, the run shows red in the Actions tab and GitHub sends me an ema
 
 ## Update 11/18/26
 
-## Small Changes Added
+- What each worksite blocks (road, sidewalk, bike path, bus stop, streets) from the City's Impacts data
 
-## Big Changes Added
+- Month slider uses the history: opens on the current month, Now button, notes for data gaps, status in popups (Active / Permit ended)
+
+- Separate municipalities shown in dark grey with "No open construction data", at borough and hexagon level
+
+- Hexagons clipped to the shoreline; hexagon grid extended to cover the whole island
+
+- White outline around the borough in focus
+
+- Renewed permit detection with contract-number check (18/18 confirmed), shown with a dark red ring and a popup describing the street occupation
+
+- New tab icon
+
+## Limitations
+
+Coverage: the data covers City of Montréal streets in the 19 boroughs. Highways are managed by Québec (MTMD), and the separate municipalities don't publish open construction data.
+
+Permits, not projects: dates are permit (occupation) dates, not project dates.
+
+Ended does not mean finished: "Permit ended" means the City stopped listing it. Usually the work is done, but some permits are renewed under a new number.
+History starts September 25, 2026, with a gap until November 18, 2026.
+
+Impact details are missing for about 8% of worksites, and for worksites that ended before November 18, 2026
+.
+Hexagons are equal 500 m cells for comparing density; they don't follow borough limits. Hexagons along the shore are trimmed to the coastline.
+
+## Rate the impact (resident ratings)
+
+Visitors can rate how much a worksite affects them, directly in the worksite popup. The ratings are stored in Firebase Firestore and the averages are shown to everyone.
+
+## What the visitor sees
+
+When you zoom in and click a worksite dot, the popup shows the usual information (organization, dates, status, renewals, what it blocks) and, underneath, a "Impact ressenti / Perceived impact" panel:
+
+the current averages for Noise, Sidewalk and Traffic (out of 5) and the number of ratings
+three rows of buttons from 1 (barely affects me) to 5 (affects me a lot)
+a Submit button (Update if you already rated this worksite)
+
+Each browser gets one vote per worksite. Voting again updates the earlier vote instead of adding a new one. No account is needed: Firebase signs each visitor in anonymously in the background.

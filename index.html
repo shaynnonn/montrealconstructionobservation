@@ -2,6 +2,8 @@
 <html lang="en">
 
 <head>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="intro.css">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Montréal Construction Observatory</title>
@@ -20,8 +22,87 @@
 </head>
 
 <body>
+     <section id="intro" class="intro">
+    <div class="intro-grid" aria-hidden="true"></div>
 
-    <div class="app-container">
+    <header class="intro-top">
+      <span class="hand">Field notes · Montréal</span>
+      <span class="hand" id="intro-date"></span>
+    </header>
+
+    <div class="intro-body">
+      <div class="intro-text">
+        <p class="intro-kicker hand">Right now,</p>
+        <h1 class="intro-title">
+          <span class="intro-number">
+            <span id="intro-count">—</span>
+            <svg class="intro-underline" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true">
+              <path pathLength="1" d="M0 10 L300 10"/>
+            </svg>
+          </span>
+          places in Montréal are under construction.
+        </h1>
+        <p class="intro-sub">Here's where, who, and for how long.</p>
+      </div>
+
+      <svg id="intro-island" class="intro-island" role="img"
+           aria-label="Sketch of the Island of Montréal with every active worksite">
+        <defs>
+          <filter id="ink" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="noise"/>
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="3"/>
+          </filter>
+        </defs>
+      </svg>
+    </div>
+
+    <button class="intro-scroll hand" id="intro-scroll" type="button">
+      scroll to open the notebook
+      <svg width="22" height="30" viewBox="0 0 22 30" aria-hidden="true">
+        <path d="M11 2 C 10 10, 12 18, 11 27 M4 20 C 7 23, 9 25, 11 27 C 13 25, 16 22, 18 19"/>
+      </svg>
+    </button>
+  </section>
+
+<section id="facts" class="facts">
+  <div class="intro-grid" aria-hidden="true"></div>
+
+  <header class="facts-head">
+    <p class="facts-eyebrow">01 — The numbers</p>
+    <h2 class="facts-title">Where, who, and for how long.</h2>
+  </header>
+
+  <div class="facts-row">
+    <article class="fact">
+      <p class="fact-label">Where · Busiest borough</p>
+      <p class="fact-value"><span id="fact-density">—</span></p>
+      <p class="fact-unit">active worksites per km²</p>
+      <p class="fact-detail" id="fact-density-detail"></p>
+    </article>
+
+    <article class="fact">
+      <p class="fact-label">Who · Most active builder</p>
+      <p class="fact-value"><span id="fact-org">—</span><span class="fact-suffix">%</span></p>
+      <p class="fact-unit">of all active worksites</p>
+      <p class="fact-detail" id="fact-org-detail"></p>
+    </article>
+
+    <article class="fact">
+      <p class="fact-label">How long · Longest current permit</p>
+      <p class="fact-value"><span id="fact-days">—</span></p>
+      <p class="fact-unit">days and counting</p>
+      <p class="fact-detail" id="fact-days-detail"></p>
+    </article>
+  </div>
+
+  <p class="facts-note">
+    Calculated live from the City of Montréal's open data on active worksites, updated automatically twice a week.
+    Permit dates are occupation dates, not full project schedules.
+  </p>
+
+  <button class="facts-next" id="facts-next" type="button">Explore the map ↓</button>
+</section>
+  <div class="app-container"> 
 
         <!-- LEFT: MAP -->
         <div id="map"></div>
@@ -71,6 +152,8 @@
     <script src="https://unpkg.com/leaflet-control-geocoder@2.4.0/dist/Control.Geocoder.js"></script>
     <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
     <script src="script.js"></script>
+    <script src="intro.js"></script>
+</body>
 
 </body>
 
