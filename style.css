@@ -816,3 +816,94 @@ html, body {
 }
 .legend-inline i { border-radius: 0; }
 .legend-inline i.dot { border-radius: 50%; }
+
+/* ===== Paper grain in full screen (same as the intro pages) ===== */
+.explore.is-open .map-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;          /* clicks go straight through */
+    opacity: 0.22;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* the map stays above the grain, so it stays clean */
+.explore.is-open #map {
+    position: relative;
+    z-index: 2;
+}
+
+/* ===== ABOUT TAB ===== */
+.sidebar .about-updated {
+    margin: -8px 0 0;
+    font-size: 12px;
+    color: rgba(245, 243, 236, 0.6);
+}
+
+.about-steps { padding-left: 20px !important; }
+.sidebar .about-steps li { margin-bottom: 8px; }
+
+.about-list { list-style: none; padding: 0 !important; margin: 0; }
+.sidebar .about-list li {
+    margin: 0;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(245, 243, 236, 0.15);
+}
+.about-list strong { color: #f5f3ec; font-weight: 500; }
+
+.sidebar .about-small { font-size: 13px; color: rgba(245, 243, 236, 0.75); }
+
+/* handwritten sign-off */
+.sidebar .about-sign {
+    margin: 28px 0 0;
+    font-family: 'Caveat', cursive;
+    font-size: 24px;
+    color: #f5f3ec;
+}
+.sidebar .about-course {
+    margin: 2px 0 0;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: rgba(245, 243, 236, 0.6);
+}
+
+.sidebar .about-subtitle {
+    margin: -12px 0 10px;
+    font-size: 14px;
+    color: rgba(245, 243, 236, 0.8);
+}
+
+/* ===== BOROUGH TAB: empty state (Montréal at a glance + all boroughs) ===== */
+
+/* handwritten note + arrow (skip this part if you already added the notebook touches) */
+.hand-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin: 4px 0 8px;
+}
+.hand-note svg { width: 70px; height: 40px; }
+.hand-note path {
+    fill: none;
+    stroke: #f5f3ec;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar .hand-note p {
+    margin: 0;
+    font-family: 'Caveat', cursive;
+    font-size: 26px;
+    line-height: 1.1;
+    color: #f5f3ec;
+}
+.hand-note small { font-size: 12px; color: rgba(245, 243, 236, 0.6); }
+
+/* ranking list (reuses the page 3 row style) */
+.rank-list { list-style: none; padding: 0 !important; margin: 8px 0 0; }
+.sidebar .rank-list li { margin: 0; }
+.sidebar .rank-list .top-row { color: #f5f3ec; }

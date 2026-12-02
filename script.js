@@ -738,8 +738,71 @@ function updateFocusPanel() {
     const panel = document.getElementById("tab-borough");
     if (!panel) return;
 
+    // No borough selected: show Montréal at a glance + all boroughs
     if (!focusedBorough) {
-        panel.innerHTML = `<p class="panel-empty">Click a borough on the map to see its facts here.</p>`;
+        if (!boroughFillLayer) {
+            panel.innerHTML = `<p class="panel-empty">Loading…</p>`;
+            return;
+        }
+
+        const boroughs = [];
+        boroughFillLayer.eachLayer(l => { if (!isLinkedCity(l.feature)) boroughs.push(l.feature); });
+
+        // the whole city
+        const total = cachedTotal(currentMonth);
+        const sumCount = boroughs.reduce((s, f) => s + f.properties.count, 0);
+        const sumArea = boroughs.reduce((s, f) => s + f.properties.areaKm2, 0);
+        const avg = sumArea ? sumCount / sumArea : 0;
+
+        // busiest and quietest, by worksites per km²
+        const byDensity = [...boroughs].sort((a, b) => b.properties.density - a.properties.density);
+        const busiest = byDensity[0].properties;
+        const quietest = byDensity[byDensity.length - 1].properties;
+
+        // ranking, by number of worksites
+        const ranked = [...boroughs].sort((a, b) => b.properties.count - a.properties.count);
+        const max = ranked[0].properties.count || 1;
+
+        panel.innerHTML = `
+            <div class="hand-note">
+                <svg viewBox="0 0 70 40" aria-hidden="true">
+                    <path d="M66 10 C 45 4, 22 10, 8 26 M8 26 L 20 24 M8 26 L 11 14"/>
+                </svg>
+                <p>Pick a borough on the map</p>
+                <small>or choose one from the list below.</small>
+            </div>
+
+            <h2>Montréal at a glance</h2>
+            <p class="borough-eyebrow">${monthLabel(currentMonth)}${filtersActive() ? " · filtered" : ""}</p>
+            <div class="borough-stats">
+                <div><span class="borough-num">${total.toLocaleString("en-CA")}</span><span class="borough-unit">active worksites</span></div>
+                <div><span class="borough-num">${avg.toFixed(1)}</span><span class="borough-unit">per km² on average</span></div>
+            </div>
+            <ul class="borough-facts">
+                <li>Busiest: <strong>${busiest.NOM}</strong> (${busiest.density.toFixed(1)} per km²)</li>
+                <li>Quietest: <strong>${quietest.NOM}</strong> (${quietest.density.toFixed(1)} per km²)</li>
+            </ul>
+
+            <h2>All boroughs</h2>
+            <ol class="rank-list">
+                ${ranked.map((f, i) => {
+                    const p = f.properties;
+                    return `
+                    <li>
+                        <button class="top-row" type="button" data-i="${i}">
+                            <span class="top-rank">${i + 1}</span>
+                            <span class="top-name">${p.NOM}</span>
+                            <span class="top-count">${p.count}</span>
+                            <span class="top-bar"><i style="width:${Math.round(p.count / max * 100)}%"></i></span>
+                        </button>
+                    </li>`;
+                }).join("")}
+            </ol>
+        `;
+
+        panel.querySelectorAll(".rank-list .top-row").forEach(btn => {
+            btn.addEventListener("click", () => focusOn(ranked[Number(btn.dataset.i)]));
+        });
         return;
     }
 
@@ -2008,3 +2071,17 @@ document.querySelectorAll("[data-dot-toggle]").forEach(box => {
         updateDots();
     });
 });
+
+// ==================================================
+// ABOUT TAB: "Data last updated" date
+// ==================================================
+loadJSON("data/last_updated.json")
+    .then(u => {
+        const raw = u.last_updated || u.updated || u.updated_at || u.date || u.timestamp;
+        const d = raw ? new Date(raw) : null;
+        if (d && !isNaN(d)) {
+            document.getElementById("about-updated").textContent =
+                d.toLocaleDateString("en-CA", { month: "long", day: "numeric", year: "numeric" });
+        }
+    })
+    .catch(() => {});   // if it fails, the dash stays
