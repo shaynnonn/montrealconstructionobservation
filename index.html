@@ -152,7 +152,7 @@
             <div id="near-results" class="near-results"></div>
             <div id="near-you" class="near-you"></div>
 
-            <!-- hidden while search results are showing -->
+                        <!-- hidden while search results are showing -->
             <div class="explore-rest">
               <button class="show-start" type="button" data-start-show>
                 <span class="show-start-icon">▶</span>
@@ -162,6 +162,30 @@
                 </span>
               </button>
 
+              <h2>Filter the map</h2>
+              <label class="filter-label" for="filter-reason">Reason</label>
+              <select id="filter-reason" class="filter-select">
+                <option value="">All reasons</option>
+              </select>
+              <label class="filter-label" for="filter-org">Organization</label>
+              <select id="filter-org" class="filter-select">
+                <option value="">All organizations</option>
+              </select>
+              <button type="button" id="filter-clear" class="filter-clear" hidden>Clear filters</button>
+
+              <h2>Show on the map</h2>
+              <label class="toggle"><input type="checkbox" data-dot-toggle="ended" checked> Ended permits <span class="toggle-note">grey dots</span></label>
+              <label class="toggle"><input type="checkbox" data-dot-toggle="planned" checked> Planned permits <span class="toggle-note">hollow rings</span></label>
+              <label class="toggle"><input type="checkbox" data-dot-toggle="renewed" checked> Highlight renewed permits <span class="toggle-note">red ring</span></label>
+              <p class="toggle-hint">Worksite dots appear when you zoom in close.</p>
+
+              <h2>Legend</h2>
+              <div id="explore-legend" class="legend legend-inline"></div>
+
+              <h2>All boroughs</h2>
+              <p class="top-note" id="rank-note"></p>
+              <ol id="rank-list" class="rank-list"></ol>
+
               <h2>How to use this map</h2>
               <ol>
                 <li><strong>Your street:</strong> search an address to see what's around it.</li>
@@ -169,6 +193,7 @@
                 <li><strong>Hexagons:</strong> zoom in to see density in 500 m hexagons.</li>
                 <li><strong>Worksites:</strong> zoom in further and click a dot for details.</li>
                 <li><strong>Time:</strong> drag the slider at the bottom to see another month.</li>
+                <li><strong>Filters:</strong> pick a reason or an organization to see only their worksites.</li>
                 <li><strong>Show mode:</strong> press ▶ to watch worksites pop in and fade out over time. Click the map, press ❚❚ or Esc to stop and explore.</li>
               </ol>
             </div>

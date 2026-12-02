@@ -85,7 +85,7 @@ function countActive(list, month) {
     const seen = new Set();
     list.forEach(w => {
         const p = w.properties;
-        if (isActive(p, month)) seen.add(p.chain_id || p.permit_id);
+        if (isActive(p, month) && passesFilters(p)) seen.add(p.chain_id || p.permit_id);
     });
     return seen.size;
 }
@@ -129,16 +129,8 @@ function showDataError(err) {
     if (text) text.textContent = "Data unavailable.";
 }
 
-// Legend Box in Bottom Left Corner
-
-const legend = L.control({ position: "bottomright" });
-
-legend.onAdd = function() {
-    this.div = L.DomUtil.create("div", "legend");
-    return this.div;
-};
-
-legend.addTo(map);
+// The legend now lives in the Explore tab (index.html)
+const legend = { div: document.getElementById("explore-legend") };
 
 // Fill the legend for the current zoom level
 function updateLegend(level) {
@@ -421,6 +413,7 @@ hexGeoLayer = L.geoJSON(montrealHexagons, {
                 updateLayers();
         applyMonth();     // HISTORY: count and colour everything for the current month
         warmMonthCache(); // count every month in the background so playing is smooth
+        buildFilterOptions();   // EXPLORE: fill the Reason and Organization dropdowns
     })
     .catch(showDataError);
 
@@ -585,7 +578,7 @@ const EXTENDED_RING = { color: "#800026", weight: 3 };
 
 function dotStyle(p) {
     const style = { ...DOT_STYLES[statusOf(p)] };
-    if (p.chain_type === "extended") Object.assign(style, EXTENDED_RING);
+    if (p.chain_type === "extended" && dotToggles.renewed) Object.assign(style, EXTENDED_RING);
     return style;
 }
 
@@ -753,7 +746,7 @@ function updateFocusPanel() {
     const p = focusedBorough.properties;
     const active = p.worksiteList
         .map(w => w.properties)
-        .filter(q => isActive(q, currentMonth));
+        .filter(q => isActive(q, currentMonth) && passesFilters(q));
 
     // Rank among the boroughs, and the island average
     const all = [];
@@ -1044,7 +1037,7 @@ function updateTopBoroughs() {
     });
 
     document.getElementById("top-note").textContent =
-        `Active worksites, ${monthLabel(currentMonth)}`;
+        `Active worksites, ${monthLabel(currentMonth)}${filtersActive() ? " · filtered" : ""}`;
 }
 
 // ==================================================
@@ -1111,7 +1104,8 @@ function updateDots() {
 
     const radius = getPointRadius(map.getZoom());
     allDots.forEach(layer => {
-        const on = isActive(layer.feature.properties, currentMonth);
+        const p = layer.feature.properties;
+        const on = isActive(p, currentMonth) && passesFilters(p) && dotToggles[statusOf(p)] !== false;
         const shown = worksiteGeoLayer.hasLayer(layer);
         if (on && !shown) { layer.setRadius(radius); worksiteGeoLayer.addLayer(layer); }
         else if (!on && shown) worksiteGeoLayer.removeLayer(layer);
@@ -1384,6 +1378,7 @@ function buildShowDots(data) {
             const [lng, lat] = f.geometry.coordinates;
             const end = toTime(endIso);
             return {
+                p,
                 latlng: L.latLng(lat, lng),
                 start: toTime(p.start_date),
                 end: end === null ? Infinity : end,
@@ -1424,7 +1419,7 @@ function startClock(fromMonth) {
     activeItems.clear();
     showItems.forEach(it => {
         it.dying = 0;
-        if (it.start <= clockTime && it.end + DAY_MS > clockTime) {
+        if (it.start <= clockTime && it.end + DAY_MS > clockTime && passesFilters(it.p)) {
             it.born = now + Math.random() * FILL_IN_MS;
             activeItems.add(it);
         }
@@ -1446,7 +1441,9 @@ function tick(now) {
     // every worksite whose date has come: pop in or start fading
     while (eventIndex < showEvents.length && showEvents[eventIndex].t <= clockTime) {
         const { type, it } = showEvents[eventIndex++];
-        if (type === 1) { it.born = now; it.dying = 0; activeItems.add(it); }
+        if (type === 1) {
+            if (passesFilters(it.p)) { it.born = now; it.dying = 0; activeItems.add(it); }
+        }
         else if (activeItems.has(it) && !it.dying) it.dying = now;
     }
 
@@ -1802,7 +1799,7 @@ function renderNearYou() {
         if (!f.geometry || f.geometry.type !== "Point") return;
         const [lng, lat] = f.geometry.coordinates;
         const d = here.distanceTo(L.latLng(lat, lng));
-        if (d <= R) near.push({ p: f.properties, d, lat, lng });
+        if (d <= R && passesFilters(f.properties)) near.push({ p: f.properties, d, lat, lng });
     });
 
     // active in the selected month, closest first (a renewed permit counts once)
@@ -1821,7 +1818,8 @@ function renderNearYou() {
         <div class="near-big">
             <span class="borough-num">${activeCount}</span>
             <span class="borough-unit">active worksite${activeCount === 1 ? "" : "s"} within ${radiusLabel}</span>
-        </div>`;
+        </div>
+        ${filtersActive() ? `<p class="near-compare">Filters are on: only matching worksites are counted.</p>` : ""}`;
 
     nearList = [];
 
@@ -1927,3 +1925,86 @@ function renderNearYou() {
         }, 700);
     }));
 }
+
+// ==================================================
+// EXPLORE TAB: FILTERS, DOT TOGGLES, FULL RANKING
+// ==================================================
+const selectReason = document.getElementById("filter-reason");
+const selectOrg    = document.getElementById("filter-org");
+const clearButton  = document.getElementById("filter-clear");
+
+let filterReason = "";
+let filterOrg = "";
+const dotToggles = { ended: true, planned: true, renewed: true };
+
+// Does this worksite match the chosen reason and organization?
+function passesFilters(p) {
+    if (filterReason && p.reason !== filterReason) return false;
+    if (filterOrg && p.organization !== filterOrg) return false;
+    return true;
+}
+
+function filtersActive() {
+    return !!(filterReason || filterOrg);
+}
+
+// Fill the dropdowns with the most common reasons and organizations
+function buildFilterOptions() {
+    const reasons = {}, orgs = {};
+    allWorksites.features.forEach(f => {
+        const p = f.properties;
+        if (p.reason) reasons[p.reason] = (reasons[p.reason] || 0) + 1;
+        if (p.organization) orgs[p.organization] = (orgs[p.organization] || 0) + 1;
+    });
+    fillSelect(selectReason, reasons, 15);
+    fillSelect(selectOrg, orgs, 20);
+}
+
+function fillSelect(select, counts, limit) {
+    select.querySelectorAll("option:not([value=''])").forEach(o => o.remove());
+    Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, limit)
+        .forEach(([name]) => {
+            const option = document.createElement("option");
+            option.value = name;
+            option.textContent = name;
+            select.appendChild(option);
+        });
+}
+
+// Filters changed: forget the old counts and recount everything
+function clearCountCache() {
+    boroughFillLayer.eachLayer(l => { delete l.feature.properties.monthCounts; });
+    hexGeoLayer.eachLayer(l => { delete l.feature.properties.monthCounts; });
+    Object.keys(monthTotals).forEach(k => delete monthTotals[k]);
+}
+
+function onFiltersChanged() {
+    if (playing) stopPlay();
+    filterReason = selectReason.value;
+    filterOrg = selectOrg.value;
+    clearButton.hidden = !filtersActive();
+    clearCountCache();
+    applyMonth();
+    warmMonthCache();
+}
+
+selectReason.addEventListener("change", onFiltersChanged);
+selectOrg.addEventListener("change", onFiltersChanged);
+clearButton.addEventListener("click", () => {
+    selectReason.value = "";
+    selectOrg.value = "";
+    onFiltersChanged();
+});
+
+// Checkboxes: ended / planned dots, red ring on renewed permits
+document.querySelectorAll("[data-dot-toggle]").forEach(box => {
+    box.addEventListener("change", () => {
+        dotToggles[box.dataset.dotToggle] = box.checked;
+        if (box.dataset.dotToggle === "renewed") {
+            allDots.forEach(l => l.setStyle(dotStyle(l.feature.properties)));
+        }
+        updateDots();
+    });
+});
