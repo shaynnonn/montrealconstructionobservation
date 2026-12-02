@@ -337,3 +337,27 @@ if (worksites.length) {
     });
   });
 })();
+
+// ===== Light snow on the cover, only in December =====
+(() => {
+  if (new Date().getMonth() !== 11) return;                                // December only
+  document.body.classList.add('is-december');                              // shows the Santa hat                             // December only
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;      // respect reduced motion
+  const intro = document.getElementById('intro');
+  if (!intro) return;
+
+  const snow = document.createElement('div');
+  snow.className = 'snow';
+  snow.setAttribute('aria-hidden', 'true');
+
+  for (let i = 0; i < 40; i++) {
+    const flake = document.createElement('span');
+    flake.style.left = Math.random() * 100 + '%';
+    flake.style.animationDuration = (6 + Math.random() * 8) + 's';
+    flake.style.animationDelay = (-Math.random() * 14) + 's';
+    flake.style.setProperty('--size', (2 + Math.random() * 3) + 'px');
+    flake.style.setProperty('--drift', (Math.random() * 40 - 20) + 'px');
+    snow.appendChild(flake);
+  }
+  intro.appendChild(snow);
+})();

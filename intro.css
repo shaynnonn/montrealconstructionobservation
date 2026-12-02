@@ -577,3 +577,63 @@ body.map-open-lock { overflow: hidden; }
 }
 .show-start strong { display: block; font-size: 15px; font-weight: 500; }
 .show-start small  { display: block; margin-top: 2px; font-size: 12px; opacity: .7; }
+
+/* ===== Light snow on the cover (December) ===== */
+.snow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;              /* behind the text and the island */
+  overflow: hidden;
+  pointer-events: none;
+}
+.snow span {
+  position: absolute;
+  top: -10px;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #f5f3ec;
+  opacity: 0.7;
+  animation: snowfall linear infinite;
+}
+@keyframes snowfall {
+  to { transform: translate(var(--drift), 110vh); }
+}
+
+/* ===== Santa hat on the cover number (December) ===== */
+.santa-hat {
+  display: none;
+  position: absolute;
+  top: -0.42em;
+  left: -0.06em;
+  width: 0.62em;
+  height: auto;
+  transform: scaleX(-1) rotate(-10deg);   /* tip flops out to the left */
+  transform-origin: 50% 80%;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;                              /* hidden while the number counts */
+}
+.is-december .santa-hat { display: block; }
+
+/* when the count-up is done: the hat drops onto the number */
+.is-december .intro.counted .santa-hat {
+  opacity: 1;
+  animation: hat-drop 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both;
+}
+@keyframes hat-drop {
+  0%   { opacity: 0; transform: translateY(-1.4em) scaleX(-1) rotate(-28deg); }
+  55%  { opacity: 1; transform: translateY(0.06em) scaleX(-1) rotate(-4deg); }   /* lands */
+  75%  {             transform: translateY(-0.05em) scaleX(-1) rotate(-13deg); } /* little bounce */
+  100% { opacity: 1; transform: translateY(0) scaleX(-1) rotate(-10deg); }       /* settles */
+}
+
+/* a bit more room under "Right now," so the hat never touches it */
+.is-december .intro-kicker { margin-bottom: 0.45em; }
+
+.hat-body  { fill: #e63946; }
+.hat-shade { fill: #b8222f; }
+.hat-brim,
+.hat-pom   { fill: #f5f3ec; }
+.hat-fluff { fill: #dcd8cc; }
