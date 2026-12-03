@@ -23,7 +23,7 @@ html, body {
     min-width: 0;
     height: 100%;
     position: relative;
-    background-color: lightgray;
+    background-color: #1d1f24;   /* dark, like the basemap, while tiles load */
 }
 
 /* RIGHT SIDE: SIDEBAR (cobalt, with tabs) */
@@ -91,8 +91,8 @@ html, body {
     font-weight: 500;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    opacity: 0.8;
 }
+.ws-kicker > span:last-child { opacity: 0.85; }   /* only the borough is softer */
 
 .legend i {
     display: inline-block;
@@ -370,16 +370,6 @@ html, body {
     display: none;
 }
 
-/* ---- HISTORY: status line in the worksite popup ---- */
-.status {
-    margin-top: 6px;
-    font-size: 12px;
-    font-weight: bold;
-}
-.status-active  { color: #b35900; }
-.status-ended   { color: #777; }
-.status-planned { color: #b35900; font-style: italic; }
-
 /* ---- HISTORY: dot styles in the legend ---- */
 .legend i.dot {
     border-radius: 50%;
@@ -389,21 +379,6 @@ html, body {
 .legend i.dot-active  { background: #ff8c00; border: 1px solid #b35900; }
 .legend i.dot-ended   { background: rgba(187, 187, 187, 0.45); border: 1px solid #888; }
 .legend i.dot-planned { background: transparent; border: 2px solid #ff8c00; }
-
-/* ---- EXTENSIONS: renewed / extended worksites (paste at the end of style.css) ---- */
-.extension {
-    margin-top: 6px;
-    padding: 6px 8px;
-    border-left: 3px solid #800026;
-    background: #fbeef0;
-    font-size: 12px;
-    line-height: 1.4;
-}
-
-.extension-short {
-    border-left-color: #FD8D3C;
-    background: #fff4ea;
-}
 
 /* Legend: orange dot with a dark red ring */
 .legend i.dot-extended {
@@ -907,3 +882,197 @@ html, body {
 .rank-list { list-style: none; padding: 0 !important; margin: 8px 0 0; }
 .sidebar .rank-list li { margin: 0; }
 .sidebar .rank-list .top-row { color: #f5f3ec; }
+
+/* ---------- LOADING: "sketching the map..." ---------- */
+.map-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 900;                 /* above the map, below the sidebar */
+    display: grid;
+    place-items: center;
+    background: rgba(29, 31, 36, 0.9);
+    color: #f5f3ec;
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+}
+.map-loading.is-done { opacity: 0; }
+.map-loading > * { grid-area: 1 / 1; }   /* island and text on top of each other */
+
+/* the island, drawn in pen behind the text */
+.map-loading-island {
+    width: min(60%, 340px);
+    height: auto;
+    opacity: 0.35;
+}
+.map-loading-island path {
+    fill: none;
+    stroke: #f5f3ec;
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: map-sketch 3.2s ease-in-out infinite;
+}
+@keyframes map-sketch {
+    0%   { stroke-dashoffset: 1; opacity: 1; }
+    65%  { stroke-dashoffset: 0; opacity: 1; }   /* drawn */
+    85%  { stroke-dashoffset: 0; opacity: 1; }   /* hold */
+    100% { stroke-dashoffset: 0; opacity: 0; }   /* fade, then draw again */
+}
+
+.map-loading-text {
+    font-family: 'Caveat', cursive;
+    font-size: 32px;
+    text-shadow: 0 0 12px rgba(29, 31, 36, 0.9);   /* readable over the lines */
+}
+
+/* the three dots appear one by one */
+.map-loading-text .dots i {
+    font-style: normal;
+    opacity: 0;
+    animation: map-dot 1.2s infinite;
+}
+.map-loading-text .dots i:nth-child(2) { animation-delay: 0.2s; }
+.map-loading-text .dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes map-dot {
+    0%, 15%   { opacity: 0; }
+    30%, 70%  { opacity: 1; }
+    100%      { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .map-loading-island path { animation: none; stroke-dashoffset: 0; }
+    .map-loading-text .dots i { animation: none; opacity: 1; }
+}
+
+/* ---------- WORKSITE POPUP: notebook card ---------- */
+.ws-popup .leaflet-popup-content-wrapper {
+    background: #1636a8;
+    color: #f5f3ec;
+    border: 1px solid rgba(245, 243, 236, 0.7);
+    border-radius: 0;
+    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+}
+.ws-popup .leaflet-popup-tip {
+    background: #1636a8;
+    border: 1px solid rgba(245, 243, 236, 0.7);
+    box-shadow: none;
+}
+.ws-popup .leaflet-popup-content {
+    margin: 14px 16px;
+    font: 13px/1.45 'Space Grotesk', system-ui, sans-serif;
+}
+.ws-popup a.leaflet-popup-close-button { color: #f5f3ec; }
+
+/* top line: status chip + borough */
+.ws-kicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.85;
+}
+.ws-chip {
+    padding: 1px 6px;
+    border: 1px solid currentColor;
+    font-weight: 700;
+}
+.ws-chip-active  { background: #ff8c00; border-color: #ff8c00; color: #1636a8; }
+.ws-chip-ended   { background: #c9c9c9; border-color: #c9c9c9; color: #1636a8; }
+.ws-chip-planned { color: #ffb15c; border-style: dashed; }
+
+.ws-title { margin-top: 6px; font-size: 15px; font-weight: 700; line-height: 1.25; }
+.ws-who   { margin-top: 2px; opacity: 0.8; }
+
+/* the progress bar */
+.ws-time { margin-top: 12px; }
+.ws-dates {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    opacity: 0.8;
+}
+.ws-bar {
+    position: relative;
+    height: 6px;
+    margin: 4px 0;
+    background: rgba(245, 243, 236, 0.2);
+}
+.ws-bar-fill { position: absolute; inset: 0 auto 0 0; background: #ff8c00; }
+.ws-bar-ended .ws-bar-fill { background: #c9c9c9; }
+.ws-bar-today {                       /* today */
+    position: absolute;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    border: 2px solid #1636a8;
+    border-radius: 50%;
+    background: #f5f3ec;
+    transform: translate(-50%, -50%);
+}
+.ws-bar-first {                       /* where the first permit was supposed to end */
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 2px;
+    background: #f5f3ec;
+    transform: translateX(-50%);
+}
+.ws-bar-note { font-size: 12px; opacity: 0.85; }
+
+/* the renewal story, with a handwritten title */
+.ws-story {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-left: 3px solid #ff6b6b;
+    background: rgba(255, 255, 255, 0.07);
+    font-size: 12px;
+}
+.ws-story-short { border-left-color: #ffb15c; }
+.ws-hand {
+    font-family: 'Caveat', cursive;
+    font-size: 20px;
+    line-height: 1;
+    margin-bottom: 2px;
+}
+.ws-story-note { margin-top: 4px; font-style: italic; opacity: 0.7; }
+
+/* "What it blocks" on blue */
+.ws-popup .impacts-title { color: rgba(245, 243, 236, 0.7); margin-top: 12px; }
+.ws-popup .streets li,
+.ws-popup .impacts-none { color: rgba(245, 243, 236, 0.8); }
+.ws-popup .impact-high::before   { background: #ff6b6b; }
+.ws-popup .impact-medium::before { background: #ffb15c; }
+.ws-popup .impact-low::before    { background: rgba(245, 243, 236, 0.5); }
+
+/* Street View link */
+.ws-popup a.ws-link {
+    display: inline-block;
+    margin-top: 12px;
+    color: #f5f3ec;
+    border-bottom: 1px solid rgba(245, 243, 236, 0.5);
+    text-decoration: none;
+}
+.ws-popup a.ws-link:hover { border-bottom-color: #f5f3ec; }
+
+/* "Rate the impact" panel on blue */
+.ws-popup .impact-panel { border-top: 1px dashed rgba(245, 243, 236, 0.4); margin-top: 12px; padding-top: 10px; }
+.ws-popup .impact-summary,
+.ws-popup .impact-status { color: rgba(245, 243, 236, 0.75); }
+.ws-popup .impact-buttons button {
+    background: transparent;
+    border: 1px solid rgba(245, 243, 236, 0.5);
+    border-radius: 0;
+    color: #f5f3ec;
+}
+.ws-popup .impact-buttons button.active { background: #ff8c00; border-color: #ff8c00; color: #1636a8; }
+.ws-popup .impact-submit { border-radius: 0; background: #f5f3ec; color: #1636a8; font-weight: 700; }
+.ws-popup .impact-submit:disabled { background: rgba(245, 243, 236, 0.3); color: rgba(22, 54, 168, 0.7); }
+
+.ws-popup .leaflet-popup-scrolled {
+    border: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(245, 243, 236, 0.4) transparent;
+}

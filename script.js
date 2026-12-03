@@ -129,6 +129,26 @@ function showDataError(err) {
     if (text) text.textContent = "Data unavailable.";
 }
 
+// LOADING: "sketching the map..." while the island draws itself behind
+const ISLAND_SKETCH = "M232,5L236,4L230,18L229,29L231,37L231,47L229,50L228,51L229,51L227,52L227,54L227,54L225,56L226,56L224,57L224,58L225,57L221,65L220,72L223,81L223,83L221,89L216,93L215,95L216,95L213,101L214,101L215,99L215,101L216,100L212,108L210,109L211,109L209,110L210,111L209,111L206,115L202,132L204,131L203,134L201,134L201,135L203,136L200,136L202,136L200,137L203,137L200,137L201,144L194,148L195,148L185,159L169,169L164,174L148,184L164,174L169,169L186,159L194,149L199,145L199,146L201,145L201,139L202,144L203,139L203,139L204,142L205,133L206,144L208,149L206,154L200,158L197,158L199,159L197,160L197,166L194,171L182,186L182,187L184,186L180,190L182,188L181,187L177,192L173,195L160,195L147,186L142,187L136,185L144,186L147,184L143,186L140,185L144,186L146,184L139,184L138,183L134,184L132,182L121,179L118,181L113,180L111,180L109,182L107,180L106,181L105,179L102,179L102,180L100,178L97,179L97,177L94,174L89,173L84,177L84,183L83,182L78,183L75,186L76,187L74,189L73,187L70,187L69,188L64,186L60,189L51,192L49,196L47,195L41,196L39,198L35,198L30,200L28,203L24,202L19,204L15,203L13,202L13,200L9,195L9,193L8,193L7,193L6,191L6,189L4,187L5,181L8,179L8,177L8,178L12,176L11,175L15,175L16,174L15,173L17,172L20,173L22,172L22,170L17,166L20,164L18,164L18,162L21,161L20,160L21,158L27,156L30,163L33,165L35,164L37,165L41,161L43,161L47,157L49,157L53,148L58,146L60,143L60,139L58,138L60,134L63,131L64,128L72,128L76,130L78,129L82,128L85,129L87,133L90,133L97,133L103,132L106,130L106,131L104,133L105,133L104,134L105,134L106,133L104,133L108,130L114,122L119,118L121,115L124,114L125,116L127,111L132,107L142,106L145,98L149,96L150,87L153,84L154,78L158,74L163,60L169,52L173,49L172,49L174,47L174,49L191,32L194,32L201,25L204,25L208,21L214,10L217,8L223,6L223,9L223,7L225,8L232,5ZM42,127L45,127L47,125L56,126L55,127L59,129L58,130L60,131L58,133L58,136L56,137L57,141L56,145L52,148L50,148L48,150L49,151L43,157L37,158L37,159L39,159L38,160L37,159L33,160L33,159L31,158L32,157L31,158L27,154L25,154L24,153L23,155L18,155L19,153L21,152L20,150L19,150L20,150L20,146L23,143L26,143L29,139L32,138L34,134L38,132L38,127L40,128L42,127Z";
+
+const mapLoading = L.DomUtil.create("div", "map-loading", map.getContainer());
+mapLoading.setAttribute("role", "status");
+mapLoading.innerHTML = `
+    <svg class="map-loading-island" viewBox="0 0 240 208" aria-hidden="true">
+        <path d="${ISLAND_SKETCH}" pathLength="1"/>
+    </svg>
+    <span class="map-loading-text">sketching the map<span class="dots"><i>.</i><i>.</i><i>.</i></span></span>
+`;
+
+let loadsLeft = 2;   // the main map data + the worksite dots
+function finishLoading() {
+    loadsLeft--;
+    if (loadsLeft > 0) return;
+    mapLoading.classList.add("is-done");               // fade out...
+    setTimeout(() => mapLoading.remove(), 600);         // ...then remove it
+}
+
 // The legend now lives in the Explore tab (index.html)
 const legend = { div: document.getElementById("explore-legend") };
 
@@ -415,7 +435,8 @@ hexGeoLayer = L.geoJSON(montrealHexagons, {
         warmMonthCache(); // count every month in the background so playing is smooth
         buildFilterOptions();   // EXPLORE: fill the Reason and Organization dropdowns
     })
-    .catch(showDataError);
+    .catch(showDataError)
+    .finally(finishLoading);
 
 function getHexColor(count) {
 
@@ -490,22 +511,89 @@ function impactSection(p) {
     `;
 }
 
-// HISTORY: one line saying where the worksite stands today
-function statusLine(p) {
-    const status = statusOf(p);
-    if (status === "ended") {
-        return `<div class="status status-ended">Permit ended (last listed ${p.last_seen})</div>`;
-    }
-    if (status === "planned") {
-        return `<div class="status status-planned">Planned: starts ${p.start_date}</div>`;
-    }
-    return `<div class="status status-active">Active</div>`;
+// ==================================================
+// WORKSITE POPUP: the worksite's story (notebook card)
+// ==================================================
+// (uses DAY_MS, which is already defined further down in script.js)
+
+// "2026-10-16" -> a Date at local midnight
+function toDate(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d);
 }
 
-// EXTENSIONS: what happened with the permits at this spot, if this permit is part of a chain.
-// A permit gives the right to OCCUPY the street until its end date. A renewal means the
-// occupation continued under a new permit: it can be a planned next phase or a delay.
-function extensionLine(p) {
+// The real end: the planned end, or earlier if the City stopped listing it
+function realEnd(p) {
+    let end = p.end_date;
+    if (p.listed === false && p.last_seen && (!end || p.last_seen < end)) end = p.last_seen;
+    return end;
+}
+
+// Is this the latest permit of a renewed worksite? Then its story starts at the first permit.
+function isLatestRenewal(p) {
+    return p.chain_type === "extended" && p.chain_size > 1 && p.chain_position === p.chain_size;
+}
+
+// Small label at the top: Active / Ended / Planned + borough
+function statusChip(p) {
+    const status = statusOf(p);
+    const label = { active: "Active", ended: "Ended", planned: "Planned" }[status];
+    return `<div class="ws-kicker">
+        <span class="ws-chip ws-chip-${status}">${label}</span>
+        <span>${p.borough || ""}</span>
+    </div>`;
+}
+
+// The progress bar: start -> end, a dot for today,
+// and for renewed worksites a tick where the first permit was supposed to end
+function timelineBar(p) {
+    if (!p.start_date || !p.end_date) return "";
+
+    const renewed = isLatestRenewal(p);
+    const startISO = renewed ? p.chain_start : p.start_date;
+    const endISO = realEnd(p);
+    const start = toDate(startISO), end = toDate(endISO), today = new Date();
+    const total = Math.max(1, (end - start) / DAY_MS);
+    const pct = d => Math.min(100, Math.max(0, ((d - start) / DAY_MS) / total * 100));
+
+    const status = statusOf(p);
+    const done = status === "ended" ? 100 : status === "planned" ? 0 : pct(today);
+
+    // the words under the bar
+    let note;
+    if (status === "planned") note = `Starts in ${duration((start - today) / DAY_MS)}`;
+    else if (status === "ended") note = `Lasted ${duration(total)}`;
+    else {
+        const daysLeft = (end - today) / DAY_MS;
+        if (daysLeft <= -1) note = "End date reached · still listed by the City";
+        else if (daysLeft <= 0) note = "Last day";
+        else note = `${Math.round(done)}% done · ${duration(daysLeft)} left`;
+    }
+
+    const firstEnd = renewed && p.original_end
+        ? `<span class="ws-bar-first" style="left:${pct(toDate(p.original_end))}%"
+                 title="First permit was planned to end ${shortDate(p.original_end)}"></span>`
+        : "";
+    const todayDot = status === "active"
+        ? `<span class="ws-bar-today" style="left:${done}%"></span>` : "";
+
+    return `<div class="ws-time">
+        <div class="ws-dates">
+            <span>${status === "planned" ? "Starts" : "Started"} ${shortDate(startISO)}</span>
+            <span>${status === "ended" ? "Ended" : "Ends"} ${shortDate(endISO)}</span>
+        </div>
+        <div class="ws-bar ws-bar-${status}">
+            <span class="ws-bar-fill" style="width:${done}%"></span>
+            ${firstEnd}${todayDot}
+        </div>
+        <div class="ws-bar-note">${note}</div>
+    </div>`;
+}
+
+// EXTENSIONS: the renewal story, if this permit is part of a chain.
+// A renewal means the street occupation continued under a new permit:
+// it can be a planned next phase or a delay.
+function renewalStory(p) {
     if (!p.chain_id || !(p.chain_size > 1)) return "";
     const likely = p.chain_confidence === "medium";
     const renewals = p.chain_size - 1;
@@ -513,56 +601,61 @@ function extensionLine(p) {
 
     // Repeated short permits (the first one was under 7 days)
     if (p.chain_type === "repeated_short") {
-        return `<div class="extension extension-short">
-            ${likely ? "Likely repeated" : "Repeated"} short permits here since ${shortDate(p.chain_start)}
-            (${p.chain_size} permits)</div>`;
+        return `<div class="ws-story ws-story-short">
+            <div class="ws-hand">${likely ? "likely a series" : "a series"} of short permits</div>
+            ${p.chain_size} short permits in a row at this spot since ${shortDate(p.chain_start)},
+            by the same organization.
+        </div>`;
     }
 
     // An earlier permit in the chain: it was followed by a new one
     if (p.chain_position < p.chain_size) {
-        return `<div class="extension">${likely ? "Likely renewed" : "Renewed"}: the street occupation
-            continued under a new permit</div>`;
+        return `<div class="ws-story">
+            <div class="ws-hand">${likely ? "likely renewed" : "renewed"} ↻</div>
+            This permit ended, and a new permit continued the street occupation.
+        </div>`;
     }
 
-    // The latest permit: first end, current (or last) end, and how long the street has been occupied
-    const DAY = 1000 * 60 * 60 * 24;
-    const start = new Date(p.chain_start);
+    // The latest permit: the whole story
     const ended = p.listed === false;
-
-    // Finished: it ended at its planned end, or earlier if the City stopped listing it
-    let endDate = p.end_date;
-    if (ended && p.last_seen && p.last_seen < endDate) endDate = p.last_seen;
-    const until = ended ? new Date(endDate) : new Date();
-
-    return `<div class="extension">
-        <strong>Street occupation ${likely ? "likely continued" : "continued"} under a new permit</strong><br>
-        First permit ended: ${shortDate(p.original_end)}<br>
-        ${ended ? "Last permit ended" : "Now occupied until"}: ${shortDate(endDate)} (renewed ${times})<br>
-        ${ended
-            ? `Occupied from ${shortDate(p.chain_start)} to ${shortDate(endDate)}`
-            : `Occupied since ${shortDate(p.chain_start)}`}
-        (${duration((until - start) / DAY)})<br>
-        <span class="extension-note">A renewal can be a planned next phase or a delay.</span>
+    return `<div class="ws-story">
+        <div class="ws-hand">${likely ? "likely renewed" : "renewed"} ${times} ↻</div>
+        The first permit was planned to end on <b>${shortDate(p.original_end)}</b>
+        (the white tick on the bar). The street has been occupied
+        ${ended ? "from" : "since"} ${shortDate(p.chain_start)}${ended ? ` to ${shortDate(realEnd(p))}` : ""}.
+        <div class="ws-story-note">A renewal can be a planned next phase or a delay.</div>
     </div>`;
 }
 
-// EXTENSIONS: "3 days", "2 weeks" or "4 months"
+// EXTENSIONS: "3 days", "2 weeks", "4 months" or "1 yr 3 mo"
 function duration(days) {
+    days = Math.max(0, days);
     if (days < 14) return `${Math.max(1, Math.round(days))} day${Math.round(days) <= 1 ? "" : "s"}`;
     if (days < 60) return `${Math.round(days / 7)} weeks`;
-    return `${Math.round(days / 30.44)} months`;
+    const months = Math.round(days / 30.44);
+    if (months < 12) return `${months} months`;
+    const y = Math.floor(months / 12), m = months % 12;
+    return `${y} yr${m ? ` ${m} mo` : ""}`;
+}
+
+// Link that opens Google Street View at the worksite
+function streetViewLink(latlng) {
+    if (!latlng) return "";
+    const url = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${latlng.lat.toFixed(6)},${latlng.lng.toFixed(6)}`;
+    return `<a class="ws-link" href="${url}" target="_blank" rel="noopener">See the street on Street View ↗</a>`;
 }
 
 // Full popup for one worksite
-function worksitePopup(p) {
+function worksitePopup(p, latlng) {
+    const where = [p.organization || "Organization not specified", p.occupancy].filter(Boolean).join(" · ");
     return `
-        <strong>${p.reason || "Worksite"}</strong><br>
-        Organization: ${p.organization || "Not specified"}<br>
-        Borough: ${p.borough}<br>
-        From ${p.start_date} to ${p.end_date}
-        ${statusLine(p)}
-        ${extensionLine(p)}
+        ${statusChip(p)}
+        <div class="ws-title">${p.reason || "Worksite"}</div>
+        <div class="ws-who">${where}</div>
+        ${timelineBar(p)}
+        ${renewalStory(p)}
         ${impactSection(p)}
+        ${streetViewLink(latlng)}
     `;
 }
 
@@ -604,12 +697,12 @@ loadJSON("data/worksites_history.geojson")
                 const p = feature.properties;
                 layer.bindPopup(() => {
                     const div = document.createElement("div");
-                    div.innerHTML = worksitePopup(p);
+                    div.innerHTML = worksitePopup(p, layer.getLatLng());
                     if (window.createRatingPanel) {
                         div.appendChild(window.createRatingPanel(p.permit_id));
                     }
                     return div;
-                });
+                }, { className: "ws-popup", maxWidth: 300, minWidth: 260, maxHeight: 380 });
             }
         }).addTo(projectLayer);
 
@@ -617,7 +710,8 @@ loadJSON("data/worksites_history.geojson")
         updateDots();                             // then keep only this month's
         buildShowDots(data);                      // SHOW MODE: light dots for the night view
     })
-    .catch(showDataError);
+    .catch(showDataError)
+    .finally(finishLoading);
 
     // Zoom Fuctionality Features
 function updateLayers() {
