@@ -1076,3 +1076,23 @@ html, body {
     scrollbar-width: thin;
     scrollbar-color: rgba(245, 243, 236, 0.4) transparent;
 }
+
+/* ---------- Map credits (bottom right): frosted glass ---------- */
+.leaflet-container .leaflet-control-attribution {
+    background: rgba(245, 243, 236, 0.12);     /* soft see-through white */
+    backdrop-filter: blur(6px);                /* blurs the map behind it */
+    -webkit-backdrop-filter: blur(6px);
+    border-top-left-radius: 0;
+    color: rgba(245, 243, 236, 0.65);
+    font: 10px 'Space Grotesk', system-ui, sans-serif;
+    letter-spacing: 0.04em;
+    padding: 3px 10px;
+}
+.leaflet-container .leaflet-control-attribution a {
+    color: rgba(245, 243, 236, 0.9);
+    text-decoration: none;
+}
+.leaflet-container .leaflet-control-attribution a:hover {
+    color: #fff;
+    text-decoration: underline;
+}
